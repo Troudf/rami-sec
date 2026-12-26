@@ -1,0 +1,2269 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#022c22" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Rami Sec" />
+  <title>Rami Sec — Mode Paysage (2 Joueurs & Solo)</title>
+
+  <!-- Inline PWA Manifest configured for Landscape orientation on Android Chrome -->
+  <link rel="manifest" id="pwa-manifest" href='data:application/manifest+json;charset=utf-8,%7B%22name%22%3A%22Rami%20Sec%20-%202%20Joueurs%22%2C%22short_name%22%3A%22Rami%20Sec%22%2C%22display%22%3A%22standalone%22%2C%22orientation%22%3A%22landscape%22%2C%22background_color%22%3A%22%23022c22%22%2C%22theme_color%22%3A%22%23022c22%22%2C%22start_url%22%3A%22.%22%7D' />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS (WebRTC) for serverless 2-player online mode -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --card-w: clamp(50px, 6.4vw, 76px);
+      --card-h: clamp(74px, 19.5vh, 110px);
+      --card-overlap: clamp(-14px, -0.8vw, -4px);
+      --group-gap: clamp(12px, 1.8vw, 24px);
+      --rank-size: clamp(0.72rem, 1.05vw, 0.92rem);
+      --suit-center-size: clamp(1.25rem, 2vw, 1.7rem);
+    }
+
+    /* Card Size Presets (Live adjustable in Options) */
+    body.size-0 {
+      --card-w: clamp(50px, 6.4vw, 76px);
+      --card-h: clamp(74px, 19.5vh, 110px);
+      --card-overlap: clamp(-14px, -0.8vw, -4px);
+      --rank-size: clamp(0.72rem, 1.05vw, 0.92rem);
+      --suit-center-size: clamp(1.25rem, 2vw, 1.7rem);
+    }
+    body.size-15 {
+      --card-w: clamp(56px, 7.1vw, 88px);
+      --card-h: clamp(82px, 22.5vh, 128px);
+      --card-overlap: clamp(-18px, -1.4vw, -10px);
+      --rank-size: clamp(0.86rem, 1.3vw, 1.15rem);
+      --suit-center-size: clamp(1.45rem, 2.4vw, 2.15rem);
+    }
+    body.size-25 {
+      --card-w: clamp(62px, 8.0vw, 100px);
+      --card-h: clamp(92px, 26vh, 146px);
+      --card-overlap: clamp(-24px, -1.9vw, -14px);
+      --rank-size: clamp(0.98rem, 1.5vw, 1.35rem);
+      --suit-center-size: clamp(1.7rem, 2.8vw, 2.5rem);
+    }
+    body.size-35 {
+      --card-w: clamp(68px, 8.8vw, 112px);
+      --card-h: clamp(102px, 29.5vh, 162px);
+      --card-overlap: clamp(-30px, -2.4vw, -18px);
+      --rank-size: clamp(1.08rem, 1.7vw, 1.5rem);
+      --suit-center-size: clamp(1.9rem, 3.1vw, 2.8rem);
+    }
+
+    /* Felt Themes */
+    body.theme-green {
+      background: radial-gradient(ellipse at 50% 42%, #065f46 0%, #044e3b 52%, #022c22 100%);
+    }
+    body.theme-blue {
+      background: radial-gradient(ellipse at 50% 42%, #1e3a8a 0%, #172554 55%, #090f24 100%);
+    }
+    body.theme-bordeaux {
+      background: radial-gradient(ellipse at 50% 42%, #7f1d1d 0%, #4c0519 55%, #23030c 100%);
+    }
+    body.theme-oled {
+      background: #000000;
+    }
+    body.theme-oled.felt-bg {
+      background-image: none;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #f8fafc;
+      overflow-x: hidden;
+      transition: background 0.3s ease;
+    }
+
+    /* Subtle casino felt texture */
+    .felt-bg {
+      background-image:
+        radial-gradient(ellipse at 50% 40%, rgba(16, 185, 129, 0.16), transparent 68%),
+        repeating-linear-gradient(45deg, rgba(255,255,255,0.012) 0px, rgba(255,255,255,0.012) 2px, transparent 2px, transparent 6px);
+    }
+
+    /* Portrait Orientation Warning Overlay (shown on narrow portrait screens unless dismissed) */
+    #portrait-overlay {
+      display: none;
+    }
+    @media (orientation: portrait) and (max-width: 767px) {
+      body:not(.ignore-portrait) #portrait-overlay {
+        display: flex;
+      }
+    }
+
+    /* Playing Card Styling — optimized for 14 cards side-by-side in landscape */
+    .playing-card {
+      position: relative;
+      width: var(--card-w);
+      height: var(--card-h);
+      border-radius: 9px;
+      background: linear-gradient(165deg, #ffffff 0%, #f8fafc 75%, #e2e8f0 100%);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      border: 1px solid rgba(15, 23, 42, 0.18);
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, border-color 0.16s ease, width 0.2s ease, height 0.2s ease;
+      cursor: pointer;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 3px 4px;
+    }
+
+    .playing-card .card-corner {
+      font-size: var(--rank-size);
+    }
+
+    .playing-card .card-center-suit {
+      font-size: var(--suit-center-size);
+    }
+
+    .playing-card.selected {
+      transform: translateY(-14px) scale(1.05);
+      box-shadow: 0 12px 22px rgba(0, 0, 0, 0.52), 0 0 0 2.5px #fbbf24;
+      border-color: #f59e0b;
+      z-index: 50 !important;
+    }
+
+    .playing-card.joker-card {
+      background: linear-gradient(145deg, #fef3c7 0%, #fde68a 45%, #f59e0b 100%);
+      border: 1.5px solid #d97706;
+      color: #78350f;
+    }
+
+    .playing-card.table-card {
+      width: clamp(56px, 7vw, 76px);
+      height: clamp(80px, 21vh, 108px);
+    }
+
+    .playing-card.mini {
+      width: 44px;
+      height: 64px;
+      border-radius: 7px;
+      padding: 2px 3px;
+    }
+
+    .playing-card.mini .card-center-suit {
+      font-size: 1.05rem;
+    }
+
+    .playing-card.mini .card-corner {
+      font-size: 0.65rem;
+      line-height: 1;
+    }
+
+    .card-back {
+      width: clamp(56px, 7vw, 76px);
+      height: clamp(80px, 21vh, 108px);
+      border-radius: 10px;
+      background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 50%, #172554 100%);
+      border: 2.5px solid #f8fafc;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.42);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card-back::before {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border-radius: 5px;
+      border: 1.5px solid rgba(251, 191, 36, 0.6);
+      background-image: radial-gradient(rgba(255,255,255,0.18) 1px, transparent 1px);
+      background-size: 7px 7px;
+    }
+
+    /* Opponent mini hidden cards fan */
+    .opp-mini-back {
+      width: 18px;
+      height: 28px;
+      border-radius: 3px;
+      background: linear-gradient(135deg, #1e40af, #172554);
+      border: 1px solid rgba(255,255,255,0.85);
+      box-shadow: 0 2px 4px rgba(0,0,0,0.35);
+      flex-shrink: 0;
+    }
+    .opp-mini-back + .opp-mini-back {
+      margin-left: -7px;
+    }
+
+    /* Hand Row — fits all 14 cards cleanly side-by-side in landscape */
+    .hand-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: safe center;
+      overflow-x: auto;
+      padding: 16px 8px 4px 8px;
+      scrollbar-width: none;
+    }
+    .hand-row.grouped-mode {
+      gap: var(--group-gap);
+    }
+    .hand-row::-webkit-scrollbar {
+      display: none;
+    }
+    .hand-row .playing-card + .playing-card {
+      margin-left: var(--card-overlap);
+    }
+
+    /* Visual Meld Groups in Hand */
+    .meld-group {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .meld-cards {
+      display: flex;
+      align-items: flex-end;
+    }
+    .meld-cards .playing-card + .playing-card {
+      margin-left: var(--card-overlap);
+    }
+    .group-meta {
+      margin-top: 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+    }
+    .group-bar {
+      height: 3px;
+      width: 84%;
+      border-radius: 9999px;
+      margin-bottom: 2px;
+    }
+    .group-pill {
+      font-size: 9px;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 9999px;
+      white-space: nowrap;
+      letter-spacing: 0.01em;
+    }
+    .isolated-divider {
+      width: 1.5px;
+      height: calc(var(--card-h) * 0.7);
+      margin-bottom: 18px;
+      background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.28), transparent);
+      border-radius: 9999px;
+      flex-shrink: 0;
+    }
+
+    /* Confirm discard pulse */
+    @keyframes confirmPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.8); }
+      50% { box-shadow: 0 0 0 6px rgba(251, 191, 36, 0); }
+    }
+    .confirm-discard-active {
+      animation: confirmPulse 0.9s infinite;
+    }
+
+    /* Smooth drag-and-drop for cards in hand (touch + mouse) */
+    .hand-row .playing-card {
+      touch-action: none;
+      cursor: grab;
+    }
+
+    .playing-card.dragging {
+      transition: none !important;
+      z-index: 100 !important;
+      cursor: grabbing !important;
+      box-shadow: 0 18px 32px rgba(0, 0, 0, 0.58), 0 0 0 2.5px #fbbf24;
+      border-color: #f59e0b;
+    }
+
+    /* Pulse glow for active draw piles */
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.7), 0 6px 14px rgba(0,0,0,0.4); }
+      50% { box-shadow: 0 0 0 7px rgba(251, 191, 36, 0), 0 6px 18px rgba(0,0,0,0.5); }
+    }
+    .draw-highlight {
+      animation: pulseGlow 1.5s infinite;
+      cursor: pointer;
+    }
+
+    /* Toast animation */
+    @keyframes slideDown {
+      from { opacity: 0; transform: translate(-50%, -12px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-anim {
+      animation: slideDown 0.22s ease-out forwards;
+    }
+
+    .thin-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.25);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="felt-bg theme-green size-15 flex flex-col h-[100dvh] w-full overflow-hidden">
+
+  <!-- ==================== PORTRAIT WARNING OVERLAY ==================== -->
+  <div id="portrait-overlay" class="fixed inset-0 z-[120] bg-emerald-950/95 backdrop-blur-md flex-col items-center justify-center p-6 text-center">
+    <div class="w-20 h-20 rounded-3xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-4xl mb-4 animate-bounce">
+      📱↻
+    </div>
+    <h2 class="text-2xl font-black text-amber-300 mb-2">Tourne ton téléphone</h2>
+    <p class="text-sm text-emerald-100/90 max-w-xs leading-relaxed mb-6">
+      <strong>Rami Sec</strong> est conçu pour le <strong>mode paysage</strong> afin d'afficher confortablement tes 14 cartes côte à côte.
+    </p>
+    <button
+      id="btn-ignore-portrait"
+      class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-200 text-xs font-semibold transition"
+    >
+      Continuer quand même
+    </button>
+  </div>
+
+  <!-- ==================== TOAST NOTIFICATION ==================== -->
+  <div id="toast-container" class="fixed top-2.5 left-1/2 -translate-x-1/2 z-[110] pointer-events-none w-[90%] max-w-md flex flex-col items-center gap-1.5"></div>
+
+  <!-- ==================== HOME SCREEN (LANDSCAPE FRIENDLY) ==================== -->
+  <section id="screen-home" class="flex-1 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <div class="w-full max-w-3xl bg-emerald-950/80 backdrop-blur-md border border-emerald-400/25 rounded-3xl p-4 sm:p-6 shadow-2xl grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-center">
+      <!-- Left: Branding & Quick Rules -->
+      <div class="text-center md:text-left space-y-3">
+        <div class="inline-flex items-center gap-3">
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 shadow-lg flex items-center justify-center text-2xl text-emerald-950 font-black">
+            ♠♥
+          </div>
+          <div>
+            <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-white leading-none">Rami Sec</h1>
+            <p class="text-emerald-300 text-xs font-semibold mt-1">Mode Paysage • 2 Joueurs & Solo</p>
+          </div>
+        </div>
+
+        <div class="bg-emerald-900/50 border border-emerald-500/25 rounded-2xl p-3 text-xs text-emerald-100/90 space-y-1 text-left">
+          <div>• <strong>14 / 13 cartes</strong> • Pioche ou Défausse dès le 1ᵉʳ tour</div>
+          <div>• <strong>Rami Sec :</strong> 1 Brelan/Carré pur + 1 Suite pure (sans Joker)</div>
+          <div>• <strong>Décompte :</strong> Seules les cartes <em>non combinées</em> comptent</div>
+          <div>• <strong>Fin de partie :</strong> Le 1ᵉʳ à <strong class="text-rose-300">100 points</strong> a perdu !</div>
+        </div>
+
+        <div class="flex items-center justify-center md:justify-start gap-2">
+          <button id="btn-open-rules-home" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-emerald-100 font-semibold text-xs transition">
+            📖 Règles complètes
+          </button>
+          <button id="btn-open-options-home" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-emerald-100 font-semibold text-xs transition">
+            ⚙️ Options
+          </button>
+          <div class="flex items-center gap-1.5 text-[11px] text-emerald-300/80 px-2">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse" id="fb-dot"></span>
+            <span id="fb-text">Connexion...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Name & Game Modes -->
+      <div class="space-y-2.5">
+        <div>
+          <label for="input-player-name" class="block text-[11px] font-bold uppercase tracking-wider text-emerald-300 mb-1">Ton prénom</label>
+          <input
+            id="input-player-name"
+            type="text"
+            maxlength="16"
+            placeholder="Ex: Alex"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-emerald-900/70 border border-emerald-500/40 text-white placeholder-emerald-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400 font-semibold text-sm"
+          />
+        </div>
+
+        <button
+          id="btn-create-room"
+          class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-[0.98] text-emerald-950 font-black text-sm shadow-lg transition flex items-center justify-center gap-2"
+        >
+          <span>🌐</span>
+          <span>Créer une partie à 2</span>
+        </button>
+
+        <div class="flex gap-2">
+          <input
+            id="input-room-code"
+            type="text"
+            maxlength="4"
+            placeholder="CODE"
+            class="w-28 uppercase text-center tracking-[0.2em] font-black text-base px-2 py-2 rounded-xl bg-emerald-950/80 border border-emerald-500/40 text-amber-300 placeholder-emerald-500/60 focus:outline-none focus:ring-2 focus:ring-amber-400"
+          />
+          <button
+            id="btn-join-room"
+            class="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-bold text-sm shadow transition"
+          >
+            Rejoindre la salle
+          </button>
+        </div>
+
+        <button
+          id="btn-play-solo"
+          class="w-full py-2.5 px-4 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 active:scale-[0.98] border border-emerald-400/30 text-white font-bold text-sm shadow transition flex items-center justify-center gap-2"
+        >
+          <span>🤖</span>
+          <span>Jouer en Solo (vs IA)</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== LOBBY / WAITING SCREEN ==================== -->
+  <section id="screen-lobby" class="hidden flex-1 flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-emerald-950/85 backdrop-blur-md border border-emerald-400/30 rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col sm:flex-row items-center gap-5 text-center sm:text-left">
+      <div class="flex-1">
+        <h2 class="text-xl font-black text-white">Salle d'attente</h2>
+        <p class="text-emerald-200/80 text-xs mt-1">Donne ce code à ton adversaire pour lancer la partie à deux.</p>
+        <div class="flex items-center justify-center sm:justify-start gap-2 text-emerald-200 text-xs mt-4">
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping"></span>
+          <span>En attente du 2ᵉ joueur...</span>
+        </div>
+        <button id="btn-cancel-lobby" class="mt-4 px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-200 font-semibold text-xs transition">
+          Annuler
+        </button>
+      </div>
+
+      <div class="bg-emerald-900/70 border-2 border-dashed border-amber-400/60 rounded-2xl p-4 text-center min-w-[190px]">
+        <div class="text-[10px] uppercase tracking-widest text-emerald-300 font-bold mb-1">Code de partie</div>
+        <div id="lobby-room-code" class="text-4xl font-black tracking-[0.2em] text-amber-300 select-all">----</div>
+        <button id="btn-copy-code" class="mt-3 w-full py-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-emerald-950 font-extrabold text-xs shadow transition active:scale-95">
+          📋 Copier le code
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== GAME SCREEN (100% LANDSCAPE LAYOUT) ==================== -->
+  <section id="screen-game" class="hidden flex-1 flex flex-col justify-between h-[100dvh] w-full max-w-6xl mx-auto px-2 sm:px-3 py-1.5">
+
+    <!-- 1. SLIM TOP BAR: Scores (/100), Round, Turn Status, Room Code, Rules, Quit -->
+    <header class="bg-emerald-950/80 backdrop-blur-md border border-emerald-400/25 rounded-2xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2 shrink-0">
+      <!-- My Score Gauge -->
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="min-w-[92px] sm:min-w-[120px]">
+          <div class="flex items-center justify-between text-[11px] font-bold">
+            <span id="my-name" class="text-white truncate max-w-[68px] sm:max-w-[90px]">Moi</span>
+            <span class="text-amber-300"><span id="my-score">0</span><span class="text-emerald-300/70">/100</span></span>
+          </div>
+          <div class="w-full h-1.5 bg-emerald-900 rounded-full overflow-hidden mt-0.5">
+            <div id="my-score-bar" class="h-full bg-emerald-400 transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <span class="text-emerald-500/60 font-black text-xs">VS</span>
+
+        <!-- Opponent Score Gauge -->
+        <div class="min-w-[92px] sm:min-w-[120px]">
+          <div class="flex items-center justify-between text-[11px] font-bold">
+            <span id="opp-name" class="text-emerald-100 truncate max-w-[68px] sm:max-w-[90px]">Adversaire</span>
+            <span class="text-amber-300"><span id="opp-score">0</span><span class="text-emerald-300/70">/100</span></span>
+          </div>
+          <div class="w-full h-1.5 bg-emerald-900 rounded-full overflow-hidden mt-0.5">
+            <div id="opp-score-bar" class="h-full bg-emerald-400 transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Turn Banner -->
+      <div id="turn-banner" class="px-3 py-1 rounded-full bg-emerald-900/90 border border-emerald-400/30 text-[11px] sm:text-xs font-extrabold text-amber-300 truncate max-w-[38vw] text-center">
+        En attente...
+      </div>
+
+      <!-- Right: Round, Room Code, Options, Rules, Quit -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-900/70 border border-emerald-500/25 text-[11px] font-bold text-emerald-200">
+          <span>M.<span id="round-number">1</span></span>
+          <span class="text-emerald-500">•</span>
+          <span id="game-room-badge" class="font-mono text-amber-300">SOLO</span>
+        </div>
+        <button id="btn-open-options-game" title="Options" class="px-2.5 py-1.5 rounded-lg bg-emerald-800/80 hover:bg-emerald-700 text-amber-300 text-xs font-bold transition">
+          ⚙️
+        </button>
+        <button id="btn-open-rules-game" title="Règles" class="px-2.5 py-1.5 rounded-lg bg-emerald-800/80 hover:bg-emerald-700 text-emerald-100 text-xs font-bold transition">
+          📖
+        </button>
+        <button id="btn-quit-game" title="Quitter" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-rose-200 text-xs font-bold transition">
+          ✕
+        </button>
+      </div>
+    </header>
+
+    <!-- 2. HORIZONTAL CENTER ZONE: Opponent Hand | Deck & Discard | Action Buttons -->
+    <main class="flex-1 flex items-center justify-between gap-2 sm:gap-4 px-1 sm:px-4 min-h-0">
+
+      <!-- Left: Opponent Hidden Hand -->
+      <div class="flex flex-col items-center justify-center bg-emerald-950/45 border border-emerald-400/20 rounded-2xl p-2 sm:p-3 min-w-[110px] sm:min-w-[175px]">
+        <div class="flex items-center gap-1.5 mb-1.5">
+          <span id="opp-avatar" class="text-base">👤</span>
+          <span class="text-xs font-bold text-emerald-100"><span id="opp-card-count">13</span> cartes</span>
+          <span id="opp-turn-badge" class="hidden w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+        </div>
+        <div id="opp-hand-fan" class="flex items-center justify-center max-w-[155px] overflow-hidden py-0.5"></div>
+      </div>
+
+      <!-- Center: Deck & Discard Piles -->
+      <div class="flex items-center justify-center gap-4 sm:gap-8">
+        <!-- Pioche -->
+        <div class="flex flex-col items-center gap-1">
+          <div id="pile-deck" class="card-back transition transform hover:scale-105 active:scale-95">
+            <div class="relative z-10 text-center">
+              <div class="text-amber-300 font-black text-base leading-none">♠</div>
+              <div id="deck-count" class="text-white font-extrabold text-xs mt-1 bg-black/45 px-1.5 py-0.5 rounded-full">81</div>
+            </div>
+          </div>
+          <span class="text-[11px] font-bold text-emerald-100/90">Pioche</span>
+        </div>
+
+        <!-- Défausse -->
+        <div class="flex flex-col items-center gap-1">
+          <div id="pile-discard" class="table-card rounded-xl border-2 border-dashed border-emerald-300/40 bg-emerald-950/40 flex items-center justify-center transition transform hover:scale-105 active:scale-95">
+            <span class="text-[11px] text-emerald-300/60 font-semibold">Vide</span>
+          </div>
+          <span class="text-[11px] font-bold text-emerald-100/90">Défausse (<span id="discard-count">0</span>)</span>
+        </div>
+      </div>
+
+      <!-- Right: Primary Action Buttons -->
+      <div class="flex flex-col gap-2 min-w-[120px] sm:min-w-[165px]">
+        <button
+          id="btn-rami-sec"
+          disabled
+          class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 disabled:from-slate-700/60 disabled:to-slate-700/60 disabled:text-slate-400 text-emerald-950 font-black text-xs sm:text-sm shadow-lg transition active:scale-95"
+        >
+          ✨ Faire Rami Sec
+        </button>
+        <button
+          id="btn-discard"
+          disabled
+          class="w-full py-2 px-3 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:bg-slate-700/60 disabled:text-slate-400 text-white font-bold text-xs sm:text-sm shadow transition active:scale-95"
+        >
+          Défausser
+        </button>
+      </div>
+    </main>
+
+    <!-- 3. WIDE BOTTOM ZONE: Player's 13/14 Cards + Compact Sort/Reorder Bar -->
+    <footer class="bg-emerald-950/80 backdrop-blur-md border border-emerald-400/25 rounded-2xl px-2 py-1.5 shadow-2xl shrink-0">
+      <!-- Hand Row -->
+      <div id="player-hand" class="hand-row"></div>
+
+      <!-- Compact Toolbar -->
+      <div class="flex items-center justify-between gap-2 pt-1 mt-0.5 border-t border-emerald-500/20">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button id="btn-sort-rank" class="px-2.5 py-1 rounded-lg bg-emerald-800/80 hover:bg-emerald-700 text-emerald-100 text-[11px] font-bold transition">
+            Trier : Valeur
+          </button>
+          <button id="btn-sort-suit" class="px-2.5 py-1 rounded-lg bg-emerald-800/80 hover:bg-emerald-700 text-emerald-100 text-[11px] font-bold transition">
+            Trier : Couleur
+          </button>
+          <span class="text-[11px] text-emerald-300/80 font-semibold ml-1 hidden sm:inline">
+            Ta main : <strong id="my-card-count" class="text-white">13</strong>
+          </span>
+          <!-- Live Deadwood Points Badge -->
+          <span id="deadwood-live-badge" class="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[11px] font-extrabold">
+            Points morts : <span id="deadwood-live-val">0</span> pts
+          </span>
+        </div>
+
+        <div id="reorder-arrows-wrap" class="flex items-center gap-1.5 shrink-0">
+          <span class="text-[10px] text-emerald-300/75 hidden sm:inline">Déplacer :</span>
+          <button id="btn-move-left" disabled class="px-3 py-1 rounded-lg bg-emerald-800/80 hover:bg-emerald-700 disabled:opacity-35 text-white text-xs font-black transition" title="Déplacer à gauche">
+            ◀
+          </button>
+          <button id="btn-move-right" disabled class="px-3 py-1 rounded-lg bg-emerald-800/80 hover:bg-emerald-700 disabled:opacity-35 text-white text-xs font-black transition" title="Déplacer à droite">
+            ▶
+          </button>
+        </div>
+      </div>
+    </footer>
+  </section>
+
+  <!-- ==================== MODAL: OPTIONS (LIVE SETTINGS) ==================== -->
+  <div id="modal-options" class="hidden fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-2xl max-h-[92dvh] bg-slate-950/95 border border-emerald-400/35 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between">
+        <div>
+          <h3 class="text-base sm:text-lg font-black text-amber-300">⚙️ Options & Ergonomie</h3>
+          <p class="text-[11px] text-slate-300/80">Effet immédiat en cours de partie • Sauvegarde automatique</p>
+        </div>
+        <button id="btn-close-options" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold">✕</button>
+      </div>
+
+      <div class="p-4 overflow-y-auto thin-scroll grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <!-- 1. Card Size -->
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3 space-y-2">
+          <div class="font-extrabold text-white">📏 Taille des cartes</div>
+          <div class="grid grid-cols-4 gap-1.5" id="opt-size-group">
+            <button data-opt-size="0" class="opt-size-btn py-1.5 rounded-lg font-bold bg-white/10 text-slate-200 transition">100%</button>
+            <button data-opt-size="15" class="opt-size-btn py-1.5 rounded-lg font-bold bg-white/10 text-slate-200 transition">+15%</button>
+            <button data-opt-size="25" class="opt-size-btn py-1.5 rounded-lg font-bold bg-white/10 text-slate-200 transition">+25%</button>
+            <button data-opt-size="35" class="opt-size-btn py-1.5 rounded-lg font-bold bg-white/10 text-slate-200 transition">+35%</button>
+          </div>
+        </div>
+
+        <!-- 2. Felt Theme -->
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3 space-y-2">
+          <div class="font-extrabold text-white">🎨 Couleur du tapis</div>
+          <div class="grid grid-cols-2 gap-1.5" id="opt-theme-group">
+            <button data-opt-theme="green" class="opt-theme-btn py-1.5 px-2 rounded-lg font-bold bg-emerald-800 text-white border border-emerald-400/40 transition">🟢 Vert</button>
+            <button data-opt-theme="blue" class="opt-theme-btn py-1.5 px-2 rounded-lg font-bold bg-blue-900 text-white border border-blue-400/40 transition">🔵 Bleu nuit</button>
+            <button data-opt-theme="bordeaux" class="opt-theme-btn py-1.5 px-2 rounded-lg font-bold bg-rose-950 text-white border border-rose-400/40 transition">🍷 Bordeaux</button>
+            <button data-opt-theme="oled" class="opt-theme-btn py-1.5 px-2 rounded-lg font-bold bg-black text-white border border-slate-500/50 transition">⚫ Noir OLED</button>
+          </div>
+        </div>
+
+        <!-- 3. 4-Color Deck -->
+        <label class="bg-white/5 border border-white/10 rounded-2xl p-3 flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div class="font-extrabold text-white">🃏 Jeu à 4 couleurs</div>
+            <div class="text-[10px] text-slate-300 mt-0.5">♠ Noir • ♥ Rouge • ♦ Bleu • ♣ Vert</div>
+          </div>
+          <input id="opt-four-color" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
+        </label>
+
+        <!-- 4. Visual Grouping -->
+        <label class="bg-white/5 border border-white/10 rounded-2xl p-3 flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div class="font-extrabold text-white">🧩 Séparer les combinaisons</div>
+            <div class="text-[10px] text-slate-300 mt-0.5">Regroupe brelans/suites et isolées</div>
+          </div>
+          <input id="opt-group-melds" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
+        </label>
+
+        <!-- 5. Show/Hide Arrows -->
+        <label class="bg-white/5 border border-white/10 rounded-2xl p-3 flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div class="font-extrabold text-white">◀▶ Flèches de déplacement</div>
+            <div class="text-[10px] text-slate-300 mt-0.5">Masquer si tu utilises le glisser-déposer</div>
+          </div>
+          <input id="opt-show-arrows" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
+        </label>
+
+        <!-- 6. Safe Discard -->
+        <label class="bg-white/5 border border-white/10 rounded-2xl p-3 flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div class="font-extrabold text-white">🛡️ Sécurité anti-fausse manip</div>
+            <div class="text-[10px] text-slate-300 mt-0.5">Demande un 2ᵉ clic pour défausser</div>
+          </div>
+          <input id="opt-safe-discard" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
+        </label>
+
+        <!-- 7. Deadwood Counter -->
+        <label class="bg-white/5 border border-white/10 rounded-2xl p-3 flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div class="font-extrabold text-white">🔢 Compteur de points morts</div>
+            <div class="text-[10px] text-slate-300 mt-0.5">Affiche tes points isolés en temps réel</div>
+          </div>
+          <input id="opt-show-deadwood" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
+        </label>
+
+        <!-- 8. Sounds & Vibrations -->
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3 flex items-center justify-between gap-3">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="opt-sound" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
+            <span class="font-extrabold text-white">🔊 Sons</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="opt-vibrate" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
+            <span class="font-extrabold text-white">📳 Vibrations</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="px-4 py-2.5 border-t border-white/10 text-right">
+        <button id="btn-close-options-ok" class="px-5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-extrabold text-xs sm:text-sm">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: RAMI SEC CHECK ==================== -->
+  <div id="modal-rami-sec" class="hidden fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="w-full max-w-2xl max-h-[90dvh] bg-emerald-950 border border-amber-400/40 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-emerald-500/25 flex items-center justify-between">
+        <h3 class="text-base sm:text-lg font-black text-amber-300">✨ Vérification Rami Sec</h3>
+        <button id="btn-close-rami" class="w-8 h-8 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-white font-bold">✕</button>
+      </div>
+      <div id="rami-modal-body" class="p-4 overflow-y-auto thin-scroll space-y-2.5"></div>
+      <div class="px-4 py-3 border-t border-emerald-500/25 flex items-center justify-end gap-2">
+        <button id="btn-cancel-rami" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-100 font-bold text-xs sm:text-sm transition">
+          Annuler
+        </button>
+        <button id="btn-confirm-rami" disabled class="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 disabled:from-slate-700 disabled:to-slate-700 disabled:text-slate-400 text-emerald-950 font-black text-xs sm:text-sm shadow transition">
+          Valider et fermer la manche
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ROUND END / GAME OVER ==================== -->
+  <div id="modal-round-end" class="hidden fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-3xl max-h-[92dvh] bg-emerald-950 border border-amber-400/40 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-emerald-500/25 flex items-center justify-between gap-2">
+        <div>
+          <h3 id="end-title" class="text-base sm:text-xl font-black text-amber-300">🏆 Manche terminée</h3>
+          <p id="end-subtitle" class="text-xs text-emerald-200/90 mt-0.5"></p>
+        </div>
+        <span id="end-round-pts-badge" class="px-3 py-1 rounded-full bg-rose-500/25 border border-rose-400/50 text-rose-200 font-black text-sm shrink-0">+0 pts</span>
+      </div>
+
+      <div class="p-4 overflow-y-auto thin-scroll space-y-3">
+        <div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 mb-1.5">Combinaisons du gagnant (Rami Sec)</div>
+          <div id="end-winning-melds" class="space-y-1.5"></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="p-3 rounded-2xl bg-emerald-900/40 border border-emerald-500/25">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300 mb-1.5">
+              Combinaisons retirées (<span id="end-loser-name-1">Perdant</span>)
+            </div>
+            <div id="end-loser-melds" class="space-y-1.5"></div>
+          </div>
+
+          <div class="p-3 rounded-2xl bg-rose-950/35 border border-rose-400/30">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-rose-300">Cartes restantes comptées</span>
+              <span id="end-deadwood-total" class="text-xs font-black text-rose-200">0 pts</span>
+            </div>
+            <div id="end-loser-deadwood" class="flex flex-wrap gap-2"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <div class="p-2.5 rounded-xl bg-emerald-900/60 border border-emerald-500/25 flex items-center justify-between">
+            <span id="score-p0-name" class="text-xs font-bold text-white truncate">Joueur 1</span>
+            <span class="text-sm font-black text-amber-300"><span id="score-p0-val">0</span> / 100</span>
+          </div>
+          <div class="p-2.5 rounded-xl bg-emerald-900/60 border border-emerald-500/25 flex items-center justify-between">
+            <span id="score-p1-name" class="text-xs font-bold text-white truncate">Joueur 2</span>
+            <span class="text-sm font-black text-amber-300"><span id="score-p1-val">0</span> / 100</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-4 py-3 border-t border-emerald-500/25 flex items-center justify-between gap-2">
+        <button id="btn-end-quit" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-100 font-bold text-xs sm:text-sm transition">
+          Accueil
+        </button>
+        <button id="btn-next-round" class="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-black text-xs sm:text-sm shadow transition">
+          Manche suivante →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: RULES ==================== -->
+  <div id="modal-rules" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="w-full max-w-2xl max-h-[90dvh] bg-emerald-950 border border-emerald-400/35 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-emerald-500/25 flex items-center justify-between">
+        <h3 class="text-base sm:text-lg font-black text-amber-300">📖 Règles du Rami Sec (100 points)</h3>
+        <button id="btn-close-rules" class="w-8 h-8 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-white font-bold">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto thin-scroll space-y-2.5 text-xs sm:text-sm text-emerald-100 leading-relaxed">
+        <p><strong class="text-amber-300">1. Paquet & Donne :</strong> 108 cartes (2 jeux de 52 + 4 Jokers). Le 1ᵉʳ joueur reçoit <strong>14 cartes</strong> (il commence directement par défausser 1 carte ou fermer). Le 2ᵉ reçoit <strong>13 cartes</strong>. On alterne à chaque manche.</p>
+        <p><strong class="text-amber-300">2. Tour de jeu :</strong> Pioche 1 carte dans la <strong>Pioche</strong> ou sur la <strong>Défausse</strong> (autorisé dès le 1ᵉʳ tour), puis défausse 1 carte ou fais <strong>Rami Sec</strong>. Aucune pose partielle en cours de manche.</p>
+        <p><strong class="text-amber-300">3. Faire Rami Sec (fermer) :</strong> Aucun minimum de points. Tes 13 cartes (+ 1 défaussée) ou tes 14 cartes doivent toutes former des combinaisons valides, incluant au moins <strong>1 Brelan/Carré pur (sans Joker)</strong> ET <strong>1 Suite à la couleur pure (sans Joker)</strong>.</p>
+        <p><strong class="text-amber-300">4. Décompte du perdant :</strong> Toutes ses combinaisons valides (avec ou sans Joker, sans obligation de pur) sont automatiquement retirées pour minimiser ses points. Seules ses <strong>cartes restantes non combinées</strong> comptent : <strong>Joker = 11</strong>, <strong>As = 11</strong>, <strong>V/D/R = 10</strong>, <strong>2 à 10 = valeur faciale</strong>.</p>
+        <p><strong class="text-amber-300">5. Fin de partie :</strong> Les points s'additionnent manche après manche. <strong>Le premier joueur qui atteint ou dépasse 100 points a perdu la partie !</strong></p>
+      </div>
+      <div class="px-4 py-2.5 border-t border-emerald-500/25 text-right">
+        <button id="btn-close-rules-ok" class="px-5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-extrabold text-xs sm:text-sm">Compris !</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script>
+    // =========================================================================
+    // 1. APPLICATION STATE & USER OPTIONS (LOCALSTORAGE)
+    // =========================================================================
+    const DEFAULT_OPTIONS = {
+      fourColor: false,
+      cardSize: '15',       // '0' | '15' | '25' | '35'
+      groupMelds: true,
+      theme: 'green',       // 'green' | 'blue' | 'bordeaux' | 'oled'
+      showArrows: true,
+      safeDiscard: true,
+      sound: true,
+      vibrate: true,
+      showDeadwood: true
+    };
+
+    function loadOptions() {
+      try {
+        const raw = localStorage.getItem('rami_sec_options_v1');
+        if (raw) return { ...DEFAULT_OPTIONS, ...JSON.parse(raw) };
+      } catch (_) {}
+      return { ...DEFAULT_OPTIONS };
+    }
+
+    function saveOptions() {
+      try {
+        localStorage.setItem('rami_sec_options_v1', JSON.stringify(state.options));
+      } catch (_) {}
+    }
+
+    const state = {
+      mode: null, // 'solo' | 'online'
+      roomCode: null,
+      myIndex: 0,
+      peer: null,
+      conn: null,
+      hostName: 'Joueur 1',
+      game: null,
+      selectedCardId: null,
+      localHandOrder: [],
+      pendingRamiSolution: null,
+      options: loadOptions(),
+      discardConfirmPending: false,
+      discardConfirmTimer: null,
+      lastTurnNotified: null
+    };
+
+    // =========================================================================
+    // 2. SOUND, VIBRATION & OPTIONS UI HELPERS
+    // =========================================================================
+    let audioCtx = null;
+
+    function playSound(type) {
+      if (!state.options.sound) return;
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        if (!audioCtx) audioCtx = new Ctx();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'card') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(220, now + 0.06);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+          osc.start(now);
+          osc.stop(now + 0.07);
+        } else if (type === 'turn') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(660, now);
+          osc.frequency.setValueAtTime(880, now + 0.08);
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+          osc.start(now);
+          osc.stop(now + 0.21);
+        } else if (type === 'win') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.setValueAtTime(659.25, now + 0.1);
+          osc.frequency.setValueAtTime(783.99, now + 0.2);
+          osc.frequency.setValueAtTime(1046.5, now + 0.3);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+          osc.start(now);
+          osc.stop(now + 0.56);
+        }
+      } catch (_) {}
+    }
+
+    function triggerVibrate(pattern) {
+      if (!state.options.vibrate) return;
+      try {
+        if (navigator.vibrate) navigator.vibrate(pattern);
+      } catch (_) {}
+    }
+
+    function resetDiscardConfirm() {
+      if (state.discardConfirmTimer) {
+        clearTimeout(state.discardConfirmTimer);
+        state.discardConfirmTimer = null;
+      }
+      state.discardConfirmPending = false;
+      const btn = document.getElementById('btn-discard');
+      if (btn) {
+        btn.textContent = 'Défausser';
+        btn.classList.remove('bg-amber-400', 'text-emerald-950', 'confirm-discard-active');
+        btn.classList.add('bg-rose-500', 'text-white');
+      }
+    }
+
+    function applyOptionsToUI() {
+      const opt = state.options;
+
+      // Body size & theme classes
+      document.body.classList.remove('size-0', 'size-15', 'size-25', 'size-35');
+      document.body.classList.add(`size-${opt.cardSize}`);
+
+      document.body.classList.remove('theme-green', 'theme-blue', 'theme-bordeaux', 'theme-oled');
+      document.body.classList.add(`theme-${opt.theme}`);
+
+      const themeColors = { green: '#022c22', blue: '#090f24', bordeaux: '#23030c', oled: '#000000' };
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', themeColors[opt.theme] || '#022c22');
+
+      // Size buttons active state
+      document.querySelectorAll('.opt-size-btn').forEach(btn => {
+        const active = btn.dataset.optSize === String(opt.cardSize);
+        btn.className = active
+          ? 'opt-size-btn py-1.5 rounded-lg font-extrabold bg-amber-400 text-emerald-950 shadow transition'
+          : 'opt-size-btn py-1.5 rounded-lg font-bold bg-white/10 text-slate-200 hover:bg-white/20 transition';
+      });
+
+      // Theme buttons active state
+      document.querySelectorAll('.opt-theme-btn').forEach(btn => {
+        const active = btn.dataset.optTheme === opt.theme;
+        btn.classList.toggle('ring-2', active);
+        btn.classList.toggle('ring-amber-400', active);
+      });
+
+      // Checkboxes
+      document.getElementById('opt-four-color').checked = !!opt.fourColor;
+      document.getElementById('opt-group-melds').checked = !!opt.groupMelds;
+      document.getElementById('opt-show-arrows').checked = !!opt.showArrows;
+      document.getElementById('opt-safe-discard').checked = !!opt.safeDiscard;
+      document.getElementById('opt-show-deadwood').checked = !!opt.showDeadwood;
+      document.getElementById('opt-sound').checked = !!opt.sound;
+      document.getElementById('opt-vibrate').checked = !!opt.vibrate;
+
+      // Toggle UI widgets
+      document.getElementById('reorder-arrows-wrap').classList.toggle('hidden', !opt.showArrows);
+      document.getElementById('deadwood-live-badge').classList.toggle('hidden', !opt.showDeadwood);
+
+      if (state.game) renderGame();
+    }
+
+    // =========================================================================
+    // 3. PEERJS NETWORK STATUS (100% STANDALONE 2-PLAYER WEBRTC)
+    // =========================================================================
+    const PEER_PREFIX = 'ramisec-fr-2026-';
+    let peerReady = false;
+
+    function initNetworkStatus() {
+      const fbDot = document.getElementById('fb-dot');
+      const fbText = document.getElementById('fb-text');
+      if (typeof window.Peer !== 'undefined') {
+        peerReady = true;
+        fbDot.className = "w-2 h-2 rounded-full bg-emerald-400";
+        fbText.textContent = "En ligne prêt (2J & Solo)";
+      } else {
+        peerReady = false;
+        fbDot.className = "w-2 h-2 rounded-full bg-amber-400";
+        fbText.textContent = "Hors-ligne (Solo dispo)";
+      }
+    }
+
+    function cleanupPeer() {
+      if (state.conn) {
+        try { state.conn.close(); } catch (_) {}
+        state.conn = null;
+      }
+      if (state.peer) {
+        try { state.peer.destroy(); } catch (_) {}
+        state.peer = null;
+      }
+    }
+
+    // =========================================================================
+    // 4. CARD & DECK UTILITIES
+    // =========================================================================
+    const SUITS = ['S', 'H', 'D', 'C'];
+    const SUIT_SYMBOL = { S: '♠', H: '♥', D: '♦', C: '♣', J: '★' };
+    const SUIT_ORDER = { S: 0, H: 1, C: 2, D: 3, J: 4 };
+    const LOSS_LIMIT = 100;
+
+    function rankLabel(rank) {
+      if (rank === 0) return 'JOK';
+      if (rank === 1) return 'A';
+      if (rank === 11) return 'V';
+      if (rank === 12) return 'D';
+      if (rank === 13) return 'R';
+      return String(rank);
+    }
+
+    function cardPoints(card) {
+      if (card.suit === 'J') return 11;
+      if (card.rank === 1) return 11;
+      if (card.rank >= 10) return 10;
+      return card.rank;
+    }
+
+    function createDeck() {
+      const deck = [];
+      for (let d = 1; d <= 2; d++) {
+        for (const suit of SUITS) {
+          for (let rank = 1; rank <= 13; rank++) {
+            deck.push({ id: `d${d}-${suit}-${rank}`, suit, rank });
+          }
+        }
+      }
+      for (let j = 1; j <= 4; j++) {
+        deck.push({ id: `joker-${j}`, suit: 'J', rank: 0 });
+      }
+      return shuffle(deck);
+    }
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function sortHandByRank(hand) {
+      return [...hand].sort((a, b) => {
+        const ra = a.suit === 'J' ? 99 : a.rank;
+        const rb = b.suit === 'J' ? 99 : b.rank;
+        if (ra !== rb) return ra - rb;
+        return SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit];
+      });
+    }
+
+    function sortHandBySuit(hand) {
+      return [...hand].sort((a, b) => {
+        if (SUIT_ORDER[a.suit] !== SUIT_ORDER[b.suit]) return SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit];
+        return a.rank - b.rank;
+      });
+    }
+
+    // =========================================================================
+    // 5. RAMI SEC SOLVER (EXACT BACKTRACKING) & LOSER DEADWOOD MINIMIZER
+    // =========================================================================
+    function generateMeldsWithAnchor(anchorCard, remainingCards) {
+      const results = [];
+      if (anchorCard.suit === 'J') return results;
+
+      const others = remainingCards.filter(c => c.id !== anchorCard.id);
+      const jokers = others.filter(c => c.suit === 'J');
+      const reals = others.filter(c => c.suit !== 'J');
+
+      // 1. SETS (Brelan / Carré): 3 or 4 cards, same rank, distinct suits
+      const sameRank = reals.filter(c => c.rank === anchorCard.rank && c.suit !== anchorCard.suit);
+      const bySuit = {};
+      for (const c of sameRank) {
+        if (!bySuit[c.suit]) bySuit[c.suit] = c;
+      }
+      const uniqueSuitCards = Object.values(bySuit);
+
+      for (let mask = 0; mask < (1 << uniqueSuitCards.length); mask++) {
+        const chosen = [anchorCard];
+        for (let i = 0; i < uniqueSuitCards.length; i++) {
+          if (mask & (1 << i)) chosen.push(uniqueSuitCards[i]);
+        }
+        if (chosen.length > 4) continue;
+        for (let jCount = 0; jCount <= jokers.length; jCount++) {
+          const total = chosen.length + jCount;
+          if (total === 3 || total === 4) {
+            results.push({
+              cards: [...chosen, ...jokers.slice(0, jCount)],
+              type: 'set',
+              pure: jCount === 0
+            });
+          }
+        }
+      }
+
+      // 2. RUNS (Suites): 3+ consecutive cards of same suit (Ace=1 or Ace=14, no K-A-2)
+      const suit = anchorCard.suit;
+      const sameSuit = reals.filter(c => c.suit === suit);
+      for (const aceVal of [1, 14]) {
+        const anchorVal = anchorCard.rank === 1 ? aceVal : anchorCard.rank;
+        const lowBound = aceVal === 1 ? 1 : 2;
+        const highBound = aceVal === 1 ? 13 : 14;
+
+        const valMap = {};
+        valMap[anchorVal] = anchorCard;
+        for (const c of sameSuit) {
+          const v = c.rank === 1 ? aceVal : c.rank;
+          if (!valMap[v]) valMap[v] = c;
+        }
+
+        for (let start = lowBound; start <= anchorVal; start++) {
+          for (let end = Math.max(anchorVal, start + 2); end <= highBound; end++) {
+            const len = end - start + 1;
+            if (len > remainingCards.length) break;
+            const meldReals = [];
+            let missing = 0;
+            for (let v = start; v <= end; v++) {
+              if (valMap[v]) meldReals.push(valMap[v]);
+              else missing++;
+            }
+            if (missing <= jokers.length) {
+              results.push({
+                cards: [...meldReals, ...jokers.slice(0, missing)],
+                type: 'run',
+                pure: missing === 0
+              });
+            }
+          }
+        }
+      }
+
+      results.sort((a, b) => (b.pure - a.pure) || (b.cards.length - a.cards.length));
+      return results;
+    }
+
+    function solveFullHand(cards, requirePure = true) {
+      let solution = null;
+
+      function backtrack(rem, currentMelds, hasPureSet, hasPureRun) {
+        if (solution) return;
+        if (rem.length === 0) {
+          if (!requirePure || (hasPureSet && hasPureRun)) {
+            solution = currentMelds;
+          }
+          return;
+        }
+        if (rem.length < 3) return;
+
+        const anchor = rem.find(c => c.suit !== 'J');
+        if (!anchor) return;
+
+        const candidates = generateMeldsWithAnchor(anchor, rem);
+        for (const cand of candidates) {
+          const usedIds = new Set(cand.cards.map(c => c.id));
+          const nextRem = rem.filter(c => !usedIds.has(c.id));
+          const nextPureSet = hasPureSet || (cand.type === 'set' && cand.pure);
+          const nextPureRun = hasPureRun || (cand.type === 'run' && cand.pure);
+
+          if (requirePure && nextRem.length === 0 && !(nextPureSet && nextPureRun)) continue;
+          backtrack(nextRem, [...currentMelds, cand], nextPureSet, nextPureRun);
+          if (solution) return;
+        }
+      }
+
+      backtrack(cards, [], false, false);
+      return solution;
+    }
+
+    function findRamiSecSolution(hand14) {
+      if (hand14.length !== 14) {
+        return { success: false, reason: "Il faut exactement 14 cartes en main pour faire Rami Sec." };
+      }
+
+      const sol14 = solveFullHand(hand14, true);
+      if (sol14) {
+        return { success: true, discardCard: null, melds: sol14 };
+      }
+
+      const seenKeys = new Set();
+      let relaxedFound = solveFullHand(hand14, false);
+
+      for (const disc of hand14) {
+        const key = `${disc.suit}-${disc.rank}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+
+        const hand13 = hand14.filter(c => c.id !== disc.id);
+        const strictSol = solveFullHand(hand13, true);
+        if (strictSol) {
+          return { success: true, discardCard: disc, melds: strictSol };
+        }
+        if (!relaxedFound) {
+          const relSol = solveFullHand(hand13, false);
+          if (relSol) relaxedFound = relSol;
+        }
+      }
+
+      if (relaxedFound) {
+        const hasPureSet = relaxedFound.some(m => m.type === 'set' && m.pure);
+        const hasPureRun = relaxedFound.some(m => m.type === 'run' && m.pure);
+        if (!hasPureSet && !hasPureRun) {
+          return { success: false, reason: "Tes cartes se combinent, mais il manque un Brelan/Carré PUR et une Suite PURE (sans Joker)." };
+        }
+        if (!hasPureSet) {
+          return { success: false, reason: "Presque ! Il te manque au moins un Brelan ou Carré PUR (sans Joker)." };
+        }
+        if (!hasPureRun) {
+          return { success: false, reason: "Presque ! Il te manque au moins une Suite à la couleur PURE (sans Joker)." };
+        }
+      }
+
+      return { success: false, reason: "Impossible de combiner toutes tes cartes pour l'instant. Continue de piocher !" };
+    }
+
+    function computeMinDeadwood(hand) {
+      let bestPts = hand.reduce((s, c) => s + cardPoints(c), 0);
+      let bestMelds = [];
+      let bestDeadwood = [...hand];
+
+      const ordered = [...hand.filter(c => c.suit !== 'J'), ...hand.filter(c => c.suit === 'J')];
+      let nodesVisited = 0;
+      const MAX_NODES = 12000;
+
+      function search(rem, currentMelds, deadwoodSoFar, deadwoodPtsSoFar) {
+        if (deadwoodPtsSoFar >= bestPts) return;
+        if (++nodesVisited > MAX_NODES) return;
+
+        const firstRealIdx = rem.findIndex(c => c.suit !== 'J');
+        if (rem.length < 3 || firstRealIdx === -1) {
+          const totalPts = deadwoodPtsSoFar + rem.reduce((s, c) => s + cardPoints(c), 0);
+          if (totalPts < bestPts) {
+            bestPts = totalPts;
+            bestMelds = [...currentMelds];
+            bestDeadwood = [...deadwoodSoFar, ...rem];
+          }
+          return;
+        }
+
+        const anchor = rem[firstRealIdx];
+        const candidates = generateMeldsWithAnchor(anchor, rem);
+
+        for (const cand of candidates) {
+          const usedIds = new Set(cand.cards.map(c => c.id));
+          const nextRem = rem.filter(c => !usedIds.has(c.id));
+          search(nextRem, [...currentMelds, cand], deadwoodSoFar, deadwoodPtsSoFar);
+          if (bestPts === 0) return;
+        }
+
+        const nextRem = rem.filter(c => c.id !== anchor.id);
+        search(nextRem, currentMelds, [...deadwoodSoFar, anchor], deadwoodPtsSoFar + cardPoints(anchor));
+      }
+
+      search(ordered, [], [], 0);
+      return {
+        melds: bestMelds,
+        deadwood: sortHandByRank(bestDeadwood),
+        points: bestPts
+      };
+    }
+
+    // =========================================================================
+    // 6. UI HELPERS & RENDERING
+    // =========================================================================
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = {
+        info: 'bg-emerald-900/95 border-emerald-400/50 text-white',
+        success: 'bg-amber-400 border-amber-200 text-emerald-950 font-extrabold',
+        error: 'bg-rose-600/95 border-rose-300 text-white'
+      };
+      el.className = `toast-anim px-4 py-2 rounded-2xl border shadow-xl text-xs sm:text-sm font-bold text-center ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.3s ease';
+        setTimeout(() => el.remove(), 300);
+      }, 2600);
+    }
+
+    function showScreen(name) {
+      ['home', 'lobby', 'game'].forEach(s => {
+        document.getElementById(`screen-${s}`).classList.toggle('hidden', s !== name);
+      });
+    }
+
+    function createCardElement(card, { mini = false, table = false, selected = false, onClick = null } = {}) {
+      const el = document.createElement('div');
+      const isJoker = card.suit === 'J';
+      let colorClass = 'text-slate-900';
+      if (isJoker) {
+        colorClass = 'text-amber-950';
+      } else if (state.options.fourColor) {
+        if (card.suit === 'H') colorClass = 'text-rose-600';
+        else if (card.suit === 'D') colorClass = 'text-blue-600';
+        else if (card.suit === 'C') colorClass = 'text-green-700';
+        else colorClass = 'text-slate-900';
+      } else {
+        colorClass = (card.suit === 'H' || card.suit === 'D') ? 'text-rose-600' : 'text-slate-900';
+      }
+
+      el.className = `playing-card ${mini ? 'mini' : ''} ${table ? 'table-card' : ''} ${isJoker ? 'joker-card' : ''} ${selected ? 'selected' : ''} ${colorClass}`;
+      el.dataset.cardId = card.id;
+
+      const label = rankLabel(card.rank);
+      const sym = SUIT_SYMBOL[card.suit];
+
+      el.innerHTML = `
+        <div class="card-corner flex flex-col items-center leading-none font-black text-[11px] sm:text-xs self-start">
+          <span>${label}</span>
+          <span class="text-[0.8em]">${sym}</span>
+        </div>
+        <div class="card-center-suit text-xl sm:text-2xl leading-none text-center font-black select-none">
+          ${isJoker ? '🃏' : sym}
+        </div>
+        <div class="card-corner flex flex-col items-center leading-none font-black text-[11px] sm:text-xs self-end rotate-180">
+          <span>${label}</span>
+          <span class="text-[0.8em]">${sym}</span>
+        </div>
+      `;
+
+      if (onClick) el.addEventListener('click', () => onClick(card));
+      return el;
+    }
+
+    function renderMeldList(container, melds, emptyMsg = 'Aucune combinaison.') {
+      container.innerHTML = '';
+      if (!melds || melds.length === 0) {
+        container.innerHTML = `<div class="text-xs text-emerald-300/60 italic">${emptyMsg}</div>`;
+        return;
+      }
+      melds.forEach((meld) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2 bg-black/20 rounded-xl p-1.5 border border-white/10 flex-wrap';
+        const isSet = meld.type === 'set';
+        const badgeText = isSet
+          ? (meld.cards.length === 4 ? (meld.pure ? 'Carré pur' : 'Carré') : (meld.pure ? 'Brelan pur' : 'Brelan'))
+          : (meld.pure ? 'Suite pure' : 'Suite');
+        const badgeClass = meld.pure
+          ? (isSet ? 'bg-amber-400/20 text-amber-300 border-amber-400/40' : 'bg-emerald-400/20 text-emerald-300 border-emerald-400/40')
+          : 'bg-violet-400/20 text-violet-200 border-violet-400/40';
+
+        const badge = document.createElement('span');
+        badge.className = `px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${badgeClass}`;
+        badge.textContent = badgeText;
+        row.appendChild(badge);
+
+        const cardsWrap = document.createElement('div');
+        cardsWrap.className = 'flex items-center gap-1 flex-wrap';
+        meld.cards.forEach(c => cardsWrap.appendChild(createCardElement(c, { mini: true })));
+        row.appendChild(cardsWrap);
+
+        container.appendChild(row);
+      });
+    }
+
+    function openRamiCheckModal() {
+      const myHand = getOrderedMyHand();
+      const sol = findRamiSecSolution(myHand);
+      const body = document.getElementById('rami-modal-body');
+      const btnConfirm = document.getElementById('btn-confirm-rami');
+
+      body.innerHTML = '';
+      if (sol.success) {
+        state.pendingRamiSolution = sol;
+        btnConfirm.disabled = false;
+
+        const info = document.createElement('div');
+        info.className = 'p-3 rounded-2xl bg-emerald-800/60 border border-emerald-400/40 text-xs sm:text-sm text-emerald-100 font-semibold';
+        info.innerHTML = `✅ <strong>Rami Sec valide !</strong> Tes combinaisons respectent bien le Brelan/Carré pur et la Suite pure sans Joker.`;
+        body.appendChild(info);
+
+        const meldsWrap = document.createElement('div');
+        meldsWrap.className = 'space-y-1.5';
+        renderMeldList(meldsWrap, sol.melds);
+        body.appendChild(meldsWrap);
+
+        if (sol.discardCard) {
+          const discBox = document.createElement('div');
+          discBox.className = 'flex items-center gap-3 p-2.5 rounded-xl bg-rose-950/40 border border-rose-400/30 text-xs text-rose-200 font-bold';
+          discBox.innerHTML = `<span>Dernière carte défaussée pour fermer :</span>`;
+          discBox.appendChild(createCardElement(sol.discardCard, { mini: true }));
+          body.appendChild(discBox);
+        }
+      } else {
+        state.pendingRamiSolution = null;
+        btnConfirm.disabled = true;
+
+        const err = document.createElement('div');
+        err.className = 'p-4 rounded-2xl bg-rose-950/50 border border-rose-400/40 text-xs sm:text-sm text-rose-100 font-semibold leading-relaxed';
+        err.innerHTML = `❌ <strong>Pas encore prêt :</strong><br>${sol.reason}`;
+        body.appendChild(err);
+      }
+
+      document.getElementById('modal-rami-sec').classList.remove('hidden');
+    }
+
+    function renderRoundEndModal() {
+      const g = state.game;
+      const s = g.lastRoundSummary;
+      if (!s) return;
+
+      const iWonRound = s.winnerIndex === state.myIndex;
+      const titleEl = document.getElementById('end-title');
+      const subEl = document.getElementById('end-subtitle');
+      const badgeEl = document.getElementById('end-round-pts-badge');
+      const nextBtn = document.getElementById('btn-next-round');
+
+      if (s.isGameOver) {
+        const iLostMatch = s.loserIndex === state.myIndex;
+        titleEl.textContent = iLostMatch ? '💀 Partie perdue (100 pts atteints)' : '🏆 Victoire finale !';
+        subEl.textContent = `${s.loserName} atteint ${g.scores[s.loserIndex]} points et perd la partie.`;
+        nextBtn.textContent = 'Nouvelle partie 🔄';
+      } else {
+        titleEl.textContent = iWonRound ? '🏆 Tu remportes la manche (Rami Sec) !' : `🔥 ${s.winnerName} fait Rami Sec !`;
+        subEl.textContent = `${s.loserName} encaisse les points de ses cartes non combinées.`;
+        nextBtn.textContent = 'Manche suivante →';
+      }
+
+      badgeEl.textContent = `+${s.roundPts} pts (${s.loserName})`;
+
+      renderMeldList(document.getElementById('end-winning-melds'), s.melds);
+      document.getElementById('end-loser-name-1').textContent = s.loserName;
+      renderMeldList(document.getElementById('end-loser-melds'), s.loserMelds, 'Aucune combinaison dans sa main.');
+
+      document.getElementById('end-deadwood-total').textContent = `${s.roundPts} pts`;
+      const deadwoodEl = document.getElementById('end-loser-deadwood');
+      deadwoodEl.innerHTML = '';
+      if (s.loserDeadwood.length === 0) {
+        deadwoodEl.innerHTML = `<span class="text-xs text-emerald-300 font-bold">0 carte isolée (0 pt) !</span>`;
+      } else {
+        s.loserDeadwood.forEach(c => {
+          const wrap = document.createElement('div');
+          wrap.className = 'flex flex-col items-center gap-0.5';
+          wrap.appendChild(createCardElement(c, { mini: true }));
+          const pt = document.createElement('span');
+          pt.className = 'text-[10px] font-black text-rose-200';
+          pt.textContent = `${cardPoints(c)} pts`;
+          wrap.appendChild(pt);
+          deadwoodEl.appendChild(wrap);
+        });
+      }
+
+      document.getElementById('score-p0-name').textContent = g.players[0].name;
+      document.getElementById('score-p0-val').textContent = g.scores[0];
+      document.getElementById('score-p1-name').textContent = g.players[1].name;
+      document.getElementById('score-p1-val').textContent = g.scores[1];
+
+      document.getElementById('modal-round-end').classList.remove('hidden');
+    }
+
+    function syncLocalHandOrder(serverHand) {
+      const serverIds = new Set(serverHand.map(c => c.id));
+      state.localHandOrder = state.localHandOrder.filter(id => serverIds.has(id));
+      for (const c of serverHand) {
+        if (!state.localHandOrder.includes(c.id)) state.localHandOrder.push(c.id);
+      }
+    }
+
+    function getOrderedMyHand() {
+      const g = state.game;
+      if (!g) return [];
+      const raw = g.hands[state.myIndex] || [];
+      syncLocalHandOrder(raw);
+      const map = new Map(raw.map(c => [c.id, c]));
+      return state.localHandOrder.map(id => map.get(id)).filter(Boolean);
+    }
+
+    function updateScoreBar(barEl, score) {
+      const pct = Math.min(100, Math.max(0, score));
+      barEl.style.width = `${pct}%`;
+      if (score >= 80) barEl.className = "h-full bg-rose-500 transition-all duration-300";
+      else if (score >= 50) barEl.className = "h-full bg-amber-400 transition-all duration-300";
+      else barEl.className = "h-full bg-emerald-400 transition-all duration-300";
+    }
+
+    function renderGame() {
+      const g = state.game;
+      if (!g) return;
+
+      const me = state.myIndex;
+      const opp = 1 - me;
+      const isMyTurn = g.turn === me && g.status === 'playing';
+      const myHand = getOrderedMyHand();
+      const oppHand = g.hands[opp] || [];
+
+      const myScore = g.scores[me] || 0;
+      const oppScore = g.scores[opp] || 0;
+      document.getElementById('my-name').textContent = g.players[me]?.name || 'Moi';
+      document.getElementById('my-score').textContent = myScore;
+      updateScoreBar(document.getElementById('my-score-bar'), myScore);
+
+      document.getElementById('opp-name').textContent = g.players[opp]?.name || 'Adversaire';
+      document.getElementById('opp-score').textContent = oppScore;
+      updateScoreBar(document.getElementById('opp-score-bar'), oppScore);
+
+      document.getElementById('round-number').textContent = g.round;
+      document.getElementById('game-room-badge').textContent = state.mode === 'online' ? state.roomCode : 'SOLO';
+      document.getElementById('my-card-count').textContent = myHand.length;
+
+      document.getElementById('opp-avatar').textContent = state.mode === 'solo' ? '🤖' : '👤';
+      document.getElementById('opp-card-count').textContent = oppHand.length;
+      document.getElementById('opp-turn-badge').classList.toggle('hidden', !(g.turn === opp && g.status === 'playing'));
+      const fanEl = document.getElementById('opp-hand-fan');
+      fanEl.innerHTML = '';
+      for (let i = 0; i < oppHand.length; i++) {
+        const b = document.createElement('div');
+        b.className = 'opp-mini-back';
+        fanEl.appendChild(b);
+      }
+
+      const turnKey = `${g.round}-${g.turn}-${g.phase}-${g.status}`;
+      if (isMyTurn && g.phase === 'draw' && state.lastTurnNotified !== turnKey) {
+        state.lastTurnNotified = turnKey;
+        playSound('turn');
+        triggerVibrate([35, 50, 35]);
+      }
+
+      const banner = document.getElementById('turn-banner');
+      if (g.status === 'game_over') {
+        banner.textContent = '🏁 Partie terminée';
+      } else if (g.status === 'round_over') {
+        banner.textContent = '🏆 Manche terminée';
+      } else if (isMyTurn) {
+        banner.textContent = g.phase === 'draw'
+          ? '🎯 À toi : Pioche ou prends la Défausse'
+          : '🎯 À toi : Défausse 1 carte ou fais Rami Sec';
+      } else {
+        banner.textContent = `⏳ Tour de ${g.players[opp]?.name || 'Adversaire'}...`;
+      }
+
+      const canDraw = isMyTurn && g.phase === 'draw';
+      const deckEl = document.getElementById('pile-deck');
+      document.getElementById('deck-count').textContent = g.deck.length;
+      deckEl.classList.toggle('draw-highlight', canDraw);
+
+      const discardEl = document.getElementById('pile-discard');
+      document.getElementById('discard-count').textContent = g.discard.length;
+      discardEl.innerHTML = '';
+      if (g.discard.length > 0) {
+        const topCard = g.discard[g.discard.length - 1];
+        const cardEl = createCardElement(topCard, { table: true });
+        discardEl.className = `rounded-xl flex items-center justify-center transition transform hover:scale-105 active:scale-95 ${canDraw ? 'draw-highlight' : ''}`;
+        discardEl.appendChild(cardEl);
+      } else {
+        discardEl.className = "table-card rounded-xl border-2 border-dashed border-emerald-300/40 bg-emerald-950/40 flex items-center justify-center";
+        discardEl.innerHTML = `<span class="text-[11px] text-emerald-300/60 font-semibold">Vide</span>`;
+      }
+
+      const handContainer = document.getElementById('player-hand');
+      handContainer.innerHTML = '';
+      if (!myHand.some(c => c.id === state.selectedCardId)) {
+        state.selectedCardId = null;
+        resetDiscardConfirm();
+      }
+
+      const deadwoodAnalysis = computeMinDeadwood(myHand);
+      document.getElementById('deadwood-live-val').textContent = deadwoodAnalysis.points;
+
+      if (state.options.groupMelds && deadwoodAnalysis.melds.length > 0) {
+        handContainer.classList.add('grouped-mode');
+        let z = 1;
+
+        deadwoodAnalysis.melds.forEach((meld) => {
+          const groupEl = document.createElement('div');
+          groupEl.className = 'meld-group';
+
+          const cardsRow = document.createElement('div');
+          cardsRow.className = 'meld-cards';
+
+          meld.cards.forEach((card) => {
+            const cardEl = createCardElement(card, { selected: card.id === state.selectedCardId });
+            cardEl.style.zIndex = z++;
+            attachCardPointerDrag(cardEl, card, cardsRow);
+            cardsRow.appendChild(cardEl);
+          });
+
+          const isSet = meld.type === 'set';
+          const label = isSet
+            ? (meld.cards.length === 4 ? (meld.pure ? 'Carré pur' : 'Carré') : (meld.pure ? 'Brelan pur' : 'Brelan'))
+            : (meld.pure ? 'Suite pure' : 'Suite (Joker)');
+          const barClass = meld.pure ? (isSet ? 'bg-amber-400' : 'bg-emerald-400') : 'bg-violet-400';
+          const pillClass = meld.pure
+            ? (isSet ? 'bg-amber-400/20 text-amber-200 border border-amber-400/40' : 'bg-emerald-400/20 text-emerald-200 border border-emerald-400/40')
+            : 'bg-violet-400/25 text-violet-200 border border-violet-400/40';
+
+          const metaEl = document.createElement('div');
+          metaEl.className = 'group-meta';
+          metaEl.innerHTML = `<div class="group-bar ${barClass}"></div><span class="group-pill ${pillClass}">${label}</span>`;
+
+          groupEl.appendChild(cardsRow);
+          groupEl.appendChild(metaEl);
+          handContainer.appendChild(groupEl);
+        });
+
+        if (deadwoodAnalysis.deadwood.length > 0) {
+          const div = document.createElement('div');
+          div.className = 'isolated-divider';
+          handContainer.appendChild(div);
+
+          const isoGroup = document.createElement('div');
+          isoGroup.className = 'meld-group';
+          const isoRow = document.createElement('div');
+          isoRow.className = 'meld-cards';
+
+          const isoSet = new Set(deadwoodAnalysis.deadwood.map(c => c.id));
+          const orderedIso = myHand.filter(c => isoSet.has(c.id));
+
+          orderedIso.forEach((card) => {
+            const cardEl = createCardElement(card, { selected: card.id === state.selectedCardId });
+            cardEl.style.zIndex = z++;
+            attachCardPointerDrag(cardEl, card, isoRow);
+            isoRow.appendChild(cardEl);
+          });
+
+          const isoMeta = document.createElement('div');
+          isoMeta.className = 'group-meta';
+          isoMeta.innerHTML = `<div class="group-bar bg-slate-400/40"></div><span class="group-pill bg-slate-500/20 text-slate-300 border border-slate-400/30">Isolées (${deadwoodAnalysis.points} pts)</span>`;
+
+          isoGroup.appendChild(isoRow);
+          isoGroup.appendChild(isoMeta);
+          handContainer.appendChild(isoGroup);
+        }
+      } else {
+        handContainer.classList.remove('grouped-mode');
+        myHand.forEach((card, idx) => {
+          const cardEl = createCardElement(card, {
+            selected: card.id === state.selectedCardId
+          });
+          cardEl.style.zIndex = idx + 1;
+          attachCardPointerDrag(cardEl, card, handContainer);
+          handContainer.appendChild(cardEl);
+        });
+      }
+
+      const canAct = isMyTurn && g.phase === 'action' && myHand.length === 14;
+      document.getElementById('btn-discard').disabled = !(canAct && state.selectedCardId !== null);
+      document.getElementById('btn-rami-sec').disabled = !canAct;
+
+      const selIdx = myHand.findIndex(c => c.id === state.selectedCardId);
+      document.getElementById('btn-move-left').disabled = !(selIdx > 0);
+      document.getElementById('btn-move-right').disabled = !(selIdx >= 0 && selIdx < myHand.length - 1);
+
+      if ((g.status === 'round_over' || g.status === 'game_over') && g.lastRoundSummary) {
+        renderRoundEndModal();
+      } else {
+        document.getElementById('modal-round-end').classList.add('hidden');
+      }
+    }
+
+    function attachCardPointerDrag(cardEl, card, handContainer) {
+      let startX = 0;
+      let startY = 0;
+      let isDragging = false;
+      let activePointerId = null;
+      const DRAG_THRESHOLD = 8;
+
+      cardEl.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        activePointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        isDragging = false;
+        try { cardEl.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      cardEl.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== activePointerId) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        if (!isDragging && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
+          isDragging = true;
+          cardEl.classList.add('dragging');
+        }
+
+        if (!isDragging) return;
+
+        cardEl.style.transform = `translate3d(${dx}px, -18px, 0) scale(1.07)`;
+
+        const siblings = Array.from(handContainer.children);
+        const curIdx = siblings.indexOf(cardEl);
+        if (curIdx === -1) return;
+
+        let targetIdx = curIdx;
+        if (curIdx > 0) {
+          const prevEl = siblings[curIdx - 1];
+          const prevRect = prevEl.getBoundingClientRect();
+          if (e.clientX < prevRect.left + prevRect.width * 0.5) targetIdx = curIdx - 1;
+        }
+        if (targetIdx === curIdx && curIdx < siblings.length - 1) {
+          const nextEl = siblings[curIdx + 1];
+          const nextRect = nextEl.getBoundingClientRect();
+          if (e.clientX > nextRect.left + nextRect.width * 0.5) targetIdx = curIdx + 1;
+        }
+
+        if (targetIdx !== curIdx) {
+          const prevLeft = cardEl.getBoundingClientRect().left;
+          const movedId = card.id;
+          const targetId = siblings[targetIdx].dataset.cardId;
+          const fromOrderIdx = state.localHandOrder.indexOf(movedId);
+          const toOrderIdx = state.localHandOrder.indexOf(targetId);
+          if (fromOrderIdx !== -1 && toOrderIdx !== -1) {
+            state.localHandOrder.splice(fromOrderIdx, 1);
+            state.localHandOrder.splice(toOrderIdx, 0, movedId);
+          }
+
+          if (targetIdx < curIdx) {
+            handContainer.insertBefore(cardEl, siblings[targetIdx]);
+          } else {
+            handContainer.insertBefore(cardEl, siblings[targetIdx].nextSibling);
+          }
+
+          const newLeft = cardEl.getBoundingClientRect().left;
+          startX += (newLeft - prevLeft);
+          const adjustedDx = e.clientX - startX;
+          cardEl.style.transform = `translate3d(${adjustedDx}px, -18px, 0) scale(1.07)`;
+
+          Array.from(handContainer.children).forEach((el, i) => {
+            if (el !== cardEl) el.style.zIndex = i + 1;
+          });
+        }
+      });
+
+      const finishPointer = (e, cancelled = false) => {
+        if (e.pointerId !== activePointerId) return;
+        activePointerId = null;
+        try {
+          if (cardEl.hasPointerCapture(e.pointerId)) cardEl.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+
+        if (isDragging) {
+          isDragging = false;
+          cardEl.classList.remove('dragging');
+          cardEl.style.transform = '';
+          renderGame();
+        } else if (!cancelled) {
+          state.selectedCardId = (state.selectedCardId === card.id) ? null : card.id;
+          resetDiscardConfirm();
+          triggerVibrate(15);
+          renderGame();
+        }
+      };
+
+      cardEl.addEventListener('pointerup', (e) => finishPointer(e, false));
+      cardEl.addEventListener('pointercancel', (e) => finishPointer(e, true));
+    }
+
+    // =========================================================================
+    // 7. GAME ENGINE (SOLO AI & ONLINE SYNC)
+    // =========================================================================
+    function createNewRoundState(prevGame = null, p0Name = 'Joueur 1', p1Name = 'Joueur 2', resetMatch = false) {
+      const deck = createDeck();
+      const round = (!prevGame || resetMatch) ? 1 : prevGame.round + 1;
+      const startingPlayer = (!prevGame || resetMatch) ? 0 : (1 - prevGame.startingPlayer);
+
+      const hand0 = deck.splice(0, startingPlayer === 0 ? 14 : 13);
+      const hand1 = deck.splice(0, startingPlayer === 1 ? 14 : 13);
+
+      return {
+        status: 'playing',
+        round,
+        startingPlayer,
+        turn: startingPlayer,
+        phase: 'action',
+        players: prevGame ? prevGame.players : [{ name: p0Name }, { name: p1Name }],
+        scores: (!prevGame || resetMatch) ? [0, 0] : [...prevGame.scores],
+        deck,
+        discard: [],
+        hands: [sortHandByRank(hand0), sortHandByRank(hand1)],
+        lastRoundSummary: null
+      };
+    }
+
+    async function commitGameState(newGame) {
+      state.game = newGame;
+      renderGame();
+
+      if (state.mode === 'online' && state.conn && state.conn.open) {
+        try {
+          state.conn.send({ type: 'state', game: newGame });
+        } catch (err) {
+          console.error("Erreur sync PeerJS:", err);
+          showToast("Erreur d'envoi vers ton adversaire.", "error");
+        }
+      } else if (state.mode === 'solo') {
+        if (newGame.status === 'playing' && newGame.turn === 1) {
+          setTimeout(runAITurn, 650);
+        }
+      }
+    }
+
+    function ensureDeckNotEmpty(g) {
+      if (g.deck.length === 0 && g.discard.length > 1) {
+        const top = g.discard.pop();
+        g.deck = shuffle(g.discard);
+        g.discard = [top];
+        showToast("Pioche vide : la défausse a été remélangée !", "info");
+      }
+    }
+
+    async function handleDraw(source) {
+      const g = state.game;
+      if (!g || g.status !== 'playing' || g.turn !== state.myIndex || g.phase !== 'draw') return;
+
+      const next = structuredClone(g);
+      ensureDeckNotEmpty(next);
+
+      let drawn = null;
+      if (source === 'deck') {
+        if (next.deck.length === 0) {
+          showToast("La pioche est vide.", "error");
+          return;
+        }
+        drawn = next.deck.pop();
+      } else {
+        if (next.discard.length === 0) {
+          showToast("La défausse est vide.", "error");
+          return;
+        }
+        drawn = next.discard.pop();
+      }
+
+      next.hands[state.myIndex].push(drawn);
+      next.phase = 'action';
+      state.selectedCardId = drawn.id;
+      resetDiscardConfirm();
+      playSound('card');
+      triggerVibrate(20);
+      await commitGameState(next);
+    }
+
+    async function handleDiscard() {
+      const g = state.game;
+      if (!g || g.status !== 'playing' || g.turn !== state.myIndex || g.phase !== 'action') return;
+      if (!state.selectedCardId) return;
+
+      if (state.options.safeDiscard && !state.discardConfirmPending) {
+        state.discardConfirmPending = true;
+        const btn = document.getElementById('btn-discard');
+        btn.textContent = 'Confirmer défausse ?';
+        btn.classList.remove('bg-rose-500', 'text-white');
+        btn.classList.add('bg-amber-400', 'text-emerald-950', 'confirm-discard-active');
+        triggerVibrate(20);
+        state.discardConfirmTimer = setTimeout(() => resetDiscardConfirm(), 4000);
+        return;
+      }
+
+      resetDiscardConfirm();
+
+      const next = structuredClone(g);
+      const myHand = next.hands[state.myIndex];
+      const idx = myHand.findIndex(c => c.id === state.selectedCardId);
+      if (idx === -1) return;
+
+      const [removed] = myHand.splice(idx, 1);
+      next.discard.push(removed);
+      next.turn = 1 - state.myIndex;
+      next.phase = 'draw';
+      state.selectedCardId = null;
+
+      playSound('card');
+      triggerVibrate(25);
+      await commitGameState(next);
+    }
+
+    async function finishRoundWithRamiSec(winnerIndex, melds, discardCard) {
+      playSound('win');
+      triggerVibrate([50, 60, 100]);
+      const next = structuredClone(state.game);
+      const loserIndex = 1 - winnerIndex;
+      const loserHand = next.hands[loserIndex];
+
+      const loserBreakdown = computeMinDeadwood(loserHand);
+      const roundPts = loserBreakdown.points;
+
+      if (discardCard) next.discard.push(discardCard);
+      next.hands[winnerIndex] = [];
+      next.scores[loserIndex] = (next.scores[loserIndex] || 0) + roundPts;
+
+      const isGameOver = next.scores[loserIndex] >= LOSS_LIMIT;
+      next.status = isGameOver ? 'game_over' : 'round_over';
+      next.lastRoundSummary = {
+        winnerIndex,
+        winnerName: next.players[winnerIndex].name,
+        loserIndex,
+        loserName: next.players[loserIndex].name,
+        melds,
+        discardCard,
+        loserMelds: loserBreakdown.melds,
+        loserDeadwood: loserBreakdown.deadwood,
+        roundPts,
+        isGameOver
+      };
+
+      await commitGameState(next);
+    }
+
+    async function runAITurn() {
+      const g = state.game;
+      if (!g || state.mode !== 'solo' || g.status !== 'playing' || g.turn !== 1) return;
+
+      const next = structuredClone(g);
+      ensureDeckNotEmpty(next);
+      const aiHand = next.hands[1];
+
+      // 1. Draw phase (if AI has 13 cards)
+      if (next.phase === 'draw') {
+        let takeDiscard = false;
+        if (next.discard.length > 0) {
+          const top = next.discard[next.discard.length - 1];
+          const curPts = computeMinDeadwood(aiHand).points;
+          const withTop = [...aiHand, top];
+          if (findRamiSecSolution(withTop).success) {
+            takeDiscard = true;
+          } else if (top.suit === 'J') {
+            takeDiscard = true;
+          } else {
+            // Check if taking top card lowers best deadwood after a discard
+            let bestAfter = curPts;
+            for (const c of withTop) {
+              if (c.id === top.id) continue;
+              const pts = computeMinDeadwood(withTop.filter(x => x.id !== c.id)).points;
+              if (pts < bestAfter) bestAfter = pts;
+            }
+            if (bestAfter <= curPts - 4) takeDiscard = true;
+          }
+        }
+
+        if (takeDiscard && next.discard.length > 0) {
+          aiHand.push(next.discard.pop());
+        } else if (next.deck.length > 0) {
+          aiHand.push(next.deck.pop());
+        }
+        next.phase = 'action';
+      }
+
+      // 2. Check for Rami Sec win
+      const winSol = findRamiSecSolution(aiHand);
+      if (winSol.success) {
+        state.game = next;
+        await finishRoundWithRamiSec(1, winSol.melds, winSol.discardCard);
+        return;
+      }
+
+      // 3. Pick best discard (minimizes remaining deadwood, avoids discarding jokers)
+      let bestDiscardIdx = 0;
+      let lowestPts = Infinity;
+      for (let i = 0; i < aiHand.length; i++) {
+        const candidate = aiHand[i];
+        const remaining = aiHand.filter((_, idx) => idx !== i);
+        const pts = computeMinDeadwood(remaining).points + (candidate.suit === 'J' ? 100 : 0);
+        if (pts < lowestPts) {
+          lowestPts = pts;
+          bestDiscardIdx = i;
+        }
+      }
+
+      const [discarded] = aiHand.splice(bestDiscardIdx, 1);
+      next.discard.push(discarded);
+      next.turn = 0;
+      next.phase = 'draw';
+      playSound('card');
+      await commitGameState(next);
+    }
+
+    // =========================================================================
+    // 8. MULTIPLAYER ROOMS (PEERJS WEBRTC — ZERO SERVER)
+    // =========================================================================
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      return code;
+    }
+
+    function setupConnectionHandlers(conn, isHost) {
+      state.conn = conn;
+
+      conn.on('data', (msg) => {
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.type === 'join' && isHost) {
+          const guestName = msg.name || 'Joueur 2';
+          const initialGame = createNewRoundState(null, state.hostName, guestName);
+          state.game = initialGame;
+          showScreen('game');
+          renderGame();
+          conn.send({ type: 'state', game: initialGame });
+          showToast(`${guestName} a rejoint la partie !`, 'success');
+        } else if (msg.type === 'state' && msg.game) {
+          state.game = msg.game;
+          showScreen('game');
+          renderGame();
+        } else if (msg.type === 'quit') {
+          showToast("Ton adversaire a quitté la partie.", "error");
+          quitToHome(false);
+        }
+      });
+
+      conn.on('close', () => {
+        if (state.mode === 'online') {
+          showToast("Connexion perdue avec ton adversaire.", "error");
+          quitToHome(false);
+        }
+      });
+
+      conn.on('error', (err) => {
+        console.error("Erreur connexion PeerJS:", err);
+        showToast("Erreur de connexion réseau.", "error");
+      });
+    }
+
+    function createOnlineRoom() {
+      if (!peerReady || typeof window.Peer === 'undefined') {
+        showToast("Connexion internet requise pour le mode 2 Joueurs.", "error");
+        return;
+      }
+
+      cleanupPeer();
+      const playerName = document.getElementById('input-player-name').value.trim() || 'Joueur 1';
+      const code = generateRoomCode();
+
+      state.mode = 'online';
+      state.roomCode = code;
+      state.myIndex = 0;
+      state.hostName = playerName;
+      state.localHandOrder = [];
+
+      showToast("Création de la salle...", "info");
+
+      const peer = new window.Peer(PEER_PREFIX + code, { debug: 1 });
+      state.peer = peer;
+
+      peer.on('open', () => {
+        showScreen('lobby');
+        document.getElementById('lobby-room-code').textContent = code;
+      });
+
+      peer.on('connection', (conn) => {
+        if (state.conn && state.conn.open) {
+          conn.close();
+          return;
+        }
+        setupConnectionHandlers(conn, true);
+      });
+
+      peer.on('error', (err) => {
+        console.error("Erreur PeerJS Host:", err);
+        if (err.type === 'unavailable-id') {
+          createOnlineRoom();
+        } else {
+          showToast("Impossible de créer la salle. Réessaie.", "error");
+          quitToHome(false);
+        }
+      });
+    }
+
+    function joinOnlineRoom() {
+      if (!peerReady || typeof window.Peer === 'undefined') {
+        showToast("Connexion internet requise pour le mode 2 Joueurs.", "error");
+        return;
+      }
+
+      const code = document.getElementById('input-room-code').value.trim().toUpperCase();
+      if (code.length !== 4) {
+        showToast("Entre un code à 4 caractères.", "error");
+        return;
+      }
+      const playerName = document.getElementById('input-player-name').value.trim() || 'Joueur 2';
+
+      cleanupPeer();
+      state.mode = 'online';
+      state.roomCode = code;
+      state.myIndex = 1;
+      state.localHandOrder = [];
+
+      showToast(`Connexion à la salle ${code}...`, "info");
+
+      const peer = new window.Peer({ debug: 1 });
+      state.peer = peer;
+
+      const connectTimeout = setTimeout(() => {
+        if (!state.conn || !state.conn.open) {
+          showToast("Aucune partie trouvée avec ce code.", "error");
+          quitToHome(false);
+        }
+      }, 10000);
+
+      peer.on('open', () => {
+        const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
+        setupConnectionHandlers(conn, false);
+
+        conn.on('open', () => {
+          clearTimeout(connectTimeout);
+          conn.send({ type: 'join', name: playerName });
+        });
+      });
+
+      peer.on('error', (err) => {
+        clearTimeout(connectTimeout);
+        console.error("Erreur PeerJS Guest:", err);
+        if (err.type === 'peer-unavailable') {
+          showToast("Aucune partie trouvée avec ce code.", "error");
+        } else {
+          showToast("Impossible de rejoindre la salle.", "error");
+        }
+        quitToHome(false);
+      });
+    }
+
+    function startSoloGame() {
+      cleanupPeer();
+      const playerName = document.getElementById('input-player-name').value.trim() || 'Moi';
+      state.mode = 'solo';
+      state.roomCode = null;
+      state.myIndex = 0;
+      state.localHandOrder = [];
+      state.selectedCardId = null;
+
+      const game = createNewRoundState(null, playerName, 'IA Rami');
+      showScreen('game');
+      commitGameState(game);
+    }
+
+    function quitToHome(notifyPeer = true) {
+      if (notifyPeer && state.conn && state.conn.open) {
+        try { state.conn.send({ type: 'quit' }); } catch (_) {}
+      }
+      cleanupPeer();
+      state.mode = null;
+      state.roomCode = null;
+      state.game = null;
+      state.selectedCardId = null;
+      resetDiscardConfirm();
+      document.getElementById('modal-round-end').classList.add('hidden');
+      document.getElementById('modal-rami-sec').classList.add('hidden');
+      showScreen('home');
+    }
+
+    // =========================================================================
+    // 9. EVENT LISTENERS
+    // =========================================================================
+    document.getElementById('btn-ignore-portrait').addEventListener('click', () => {
+      document.body.classList.add('ignore-portrait');
+    });
+
+    document.getElementById('btn-create-room').addEventListener('click', createOnlineRoom);
+    document.getElementById('btn-join-room').addEventListener('click', joinOnlineRoom);
+    document.getElementById('btn-play-solo').addEventListener('click', startSoloGame);
+    document.getElementById('btn-cancel-lobby').addEventListener('click', quitToHome);
+    document.getElementById('btn-quit-game').addEventListener('click', quitToHome);
+    document.getElementById('btn-end-quit').addEventListener('click', quitToHome);
+
+    document.getElementById('btn-copy-code').addEventListener('click', () => {
+      const code = document.getElementById('lobby-room-code').textContent;
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast(`Code ${code} copié !`, 'success');
+    });
+
+    const openRules = () => document.getElementById('modal-rules').classList.remove('hidden');
+    const closeRules = () => document.getElementById('modal-rules').classList.add('hidden');
+    document.getElementById('btn-open-rules-home').addEventListener('click', openRules);
+    document.getElementById('btn-open-rules-game').addEventListener('click', openRules);
+    document.getElementById('btn-close-rules').addEventListener('click', closeRules);
+    document.getElementById('btn-close-rules-ok').addEventListener('click', closeRules);
+
+    const openOptions = () => {
+      applyOptionsToUI();
+      document.getElementById('modal-options').classList.remove('hidden');
+    };
+    const closeOptions = () => document.getElementById('modal-options').classList.add('hidden');
+    document.getElementById('btn-open-options-home').addEventListener('click', openOptions);
+    document.getElementById('btn-open-options-game').addEventListener('click', openOptions);
+    document.getElementById('btn-close-options').addEventListener('click', closeOptions);
+    document.getElementById('btn-close-options-ok').addEventListener('click', closeOptions);
+
+    document.querySelectorAll('.opt-size-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.options.cardSize = btn.dataset.optSize;
+        saveOptions();
+        applyOptionsToUI();
+      });
+    });
+
+    document.querySelectorAll('.opt-theme-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.options.theme = btn.dataset.optTheme;
+        saveOptions();
+        applyOptionsToUI();
+      });
+    });
+
+    const bindOptToggle = (id, key) => {
+      document.getElementById(id).addEventListener('change', (e) => {
+        state.options[key] = e.target.checked;
+        if (key === 'safeDiscard' && !e.target.checked) resetDiscardConfirm();
+        saveOptions();
+        applyOptionsToUI();
+      });
+    };
+    bindOptToggle('opt-four-color', 'fourColor');
+    bindOptToggle('opt-group-melds', 'groupMelds');
+    bindOptToggle('opt-show-arrows', 'showArrows');
+    bindOptToggle('opt-safe-discard', 'safeDiscard');
+    bindOptToggle('opt-show-deadwood', 'showDeadwood');
+    bindOptToggle('opt-sound', 'sound');
+    bindOptToggle('opt-vibrate', 'vibrate');
+
+    document.getElementById('pile-deck').addEventListener('click', () => handleDraw('deck'));
+    document.getElementById('pile-discard').addEventListener('click', () => handleDraw('discard'));
+    document.getElementById('btn-discard').addEventListener('click', handleDiscard);
+    document.getElementById('btn-rami-sec').addEventListener('click', openRamiCheckModal);
+
+    document.getElementById('btn-sort-rank').addEventListener('click', () => {
+      const sorted = sortHandByRank(getOrderedMyHand());
+      state.localHandOrder = sorted.map(c => c.id);
+      renderGame();
+    });
+    document.getElementById('btn-sort-suit').addEventListener('click', () => {
+      const sorted = sortHandBySuit(getOrderedMyHand());
+      state.localHandOrder = sorted.map(c => c.id);
+      renderGame();
+    });
+    document.getElementById('btn-move-left').addEventListener('click', () => {
+      const idx = state.localHandOrder.indexOf(state.selectedCardId);
+      if (idx > 0) {
+        [state.localHandOrder[idx - 1], state.localHandOrder[idx]] = [state.localHandOrder[idx], state.localHandOrder[idx - 1]];
+        renderGame();
+      }
+    });
+    document.getElementById('btn-move-right').addEventListener('click', () => {
+      const idx = state.localHandOrder.indexOf(state.selectedCardId);
+      if (idx >= 0 && idx < state.localHandOrder.length - 1) {
+        [state.localHandOrder[idx + 1], state.localHandOrder[idx]] = [state.localHandOrder[idx], state.localHandOrder[idx + 1]];
+        renderGame();
+      }
+    });
+
+    const closeRamiModal = () => document.getElementById('modal-rami-sec').classList.add('hidden');
+    document.getElementById('btn-close-rami').addEventListener('click', closeRamiModal);
+    document.getElementById('btn-cancel-rami').addEventListener('click', closeRamiModal);
+    document.getElementById('btn-confirm-rami').addEventListener('click', async () => {
+      if (!state.pendingRamiSolution) return;
+      const { melds, discardCard } = state.pendingRamiSolution;
+      state.pendingRamiSolution = null;
+      closeRamiModal();
+      await finishRoundWithRamiSec(state.myIndex, melds, discardCard);
+    });
+
+    document.getElementById('btn-next-round').addEventListener('click', async () => {
+      const resetMatch = state.game.status === 'game_over';
+      const next = createNewRoundState(state.game, null, null, resetMatch);
+      state.localHandOrder = [];
+      state.selectedCardId = null;
+      await commitGameState(next);
+    });
+
+    window.addEventListener('load', () => {
+      applyOptionsToUI();
+      initNetworkStatus();
+    });
+  </script>
+</body>
+</html>
