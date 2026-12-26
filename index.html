@@ -367,15 +367,16 @@
           <div>• <strong>14 / 13 cartes</strong> • Pioche ou Défausse dès le 1ᵉʳ tour</div>
           <div>• <strong>Rami Sec :</strong> 1 Brelan/Carré pur + 1 Suite pure (sans Joker)</div>
           <div>• <strong>Décompte :</strong> Seules les cartes <em>non combinées</em> comptent</div>
-          <div>• <strong>Fin de partie :</strong> Le 1ᵉʳ à <strong class="text-rose-300">100 points</strong> a perdu !</div>
         </div>
-
-        <div class="flex items-center justify-center md:justify-start gap-2">
+        <div class="flex items-center justify-center md:justify-start gap-2 flex-wrap">
           <button id="btn-open-rules-home" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-emerald-100 font-semibold text-xs transition">
             📖 Règles complètes
           </button>
           <button id="btn-open-options-home" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-emerald-100 font-semibold text-xs transition">
             ⚙️ Options
+          </button>
+          <button id="btn-fullscreen-home" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-emerald-100 font-semibold text-xs transition">
+            ⛶ Plein écran
           </button>
           <div class="flex items-center gap-1.5 text-[11px] text-emerald-300/80 px-2">
             <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse" id="fb-dot"></span>
@@ -500,6 +501,9 @@
           <span class="text-emerald-500">•</span>
           <span id="game-room-badge" class="font-mono text-amber-300">SOLO</span>
         </div>
+        <button id="btn-fullscreen-game" title="Plein écran" class="px-2.5 py-1.5 rounded-lg bg-emerald-800/80 hover:bg-emerald-700 text-emerald-100 text-xs font-bold transition">
+          ⛶
+        </button>
         <button id="btn-open-options-game" title="Options" class="px-2.5 py-1.5 rounded-lg bg-emerald-800/80 hover:bg-emerald-700 text-amber-300 text-xs font-bold transition">
           ⚙️
         </button>
@@ -2252,6 +2256,65 @@
     document.getElementById('btn-close-options').addEventListener('click', closeOptions);
     document.getElementById('btn-close-options-ok').addEventListener('click', closeOptions);
 
+    // Fullscreen toggle (hides mobile Chrome address bar & system bars)
+    function isFullscreenActive() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+
+    function updateFullscreenButtons() {
+      const active = isFullscreenActive();
+      const homeBtn = document.getElementById('btn-fullscreen-home');
+      const gameBtn = document.getElementById('btn-fullscreen-game');
+      if (homeBtn) {
+        homeBtn.textContent = active ? '⤢ Quitter plein écran' : '⛶ Plein écran';
+      }
+      if (gameBtn) {
+        gameBtn.textContent = active ? '⤢' : '⛶';
+        gameBtn.title = active ? 'Quitter le plein écran' : 'Plein écran';
+        gameBtn.classList.toggle('bg-amber-400', active);
+        gameBtn.classList.toggle('text-emerald-950', active);
+        gameBtn.classList.toggle('bg-emerald-800/80', !active);
+        gameBtn.classList.toggle('text-emerald-100', !active);
+      }
+    }
+
+    async function toggleFullscreen() {
+      const docEl = document.documentElement;
+      try {
+        if (!isFullscreenActive()) {
+          if (docEl.requestFullscreen) {
+            await docEl.requestFullscreen({ navigationUI: 'hide' });
+          } else if (docEl.webkitRequestFullscreen) {
+            docEl.webkitRequestFullscreen();
+          } else {
+            showToast("Plein écran non supporté sur ce navigateur.", "info");
+            return;
+          }
+          // Try locking landscape orientation when supported (Android Chrome)
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(() => {});
+          }
+        } else {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          }
+        }
+      } catch (err) {
+        console.error("Erreur plein écran:", err);
+        showToast("Impossible d'activer le plein écran sur ce navigateur.", "error");
+      } finally {
+        updateFullscreenButtons();
+      }
+    }
+
+    document.getElementById('btn-fullscreen-home').addEventListener('click', toggleFullscreen);
+    document.getElementById('btn-fullscreen-game').addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', updateFullscreenButtons);
+    document.addEventListener('webkitfullscreenchange', updateFullscreenButtons);
+
+    // Live Options Listeners
     document.querySelectorAll('.opt-size-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.options.cardSize = btn.dataset.optSize;
@@ -2268,7 +2331,7 @@
       });
     });
 
-    const bindOptToggle = (id, key) => {
+    const bindCheckboxOption = (id, key) => {
       document.getElementById(id).addEventListener('change', (e) => {
         state.options[key] = e.target.checked;
         if (key === 'safeDiscard' && !e.target.checked) resetDiscardConfirm();
@@ -2276,37 +2339,45 @@
         applyOptionsToUI();
       });
     };
-    bindOptToggle('opt-four-color', 'fourColor');
-    bindOptToggle('opt-group-melds', 'groupMelds');
-    bindOptToggle('opt-show-arrows', 'showArrows');
-    bindOptToggle('opt-safe-discard', 'safeDiscard');
-    bindOptToggle('opt-show-deadwood', 'showDeadwood');
-    bindOptToggle('opt-sound', 'sound');
-    bindOptToggle('opt-vibrate', 'vibrate');
 
+    bindCheckboxOption('opt-four-color', 'fourColor');
+    bindCheckboxOption('opt-group-melds', 'groupMelds');
+    bindCheckboxOption('opt-show-arrows', 'showArrows');
+    bindCheckboxOption('opt-safe-discard', 'safeDiscard');
+    bindCheckboxOption('opt-show-deadwood', 'showDeadwood');
+    bindCheckboxOption('opt-sound', 'sound');
+    bindCheckboxOption('opt-vibrate', 'vibrate');
+
+    // Gameplay Actions
     document.getElementById('pile-deck').addEventListener('click', () => handleDraw('deck'));
     document.getElementById('pile-discard').addEventListener('click', () => handleDraw('discard'));
     document.getElementById('btn-discard').addEventListener('click', handleDiscard);
     document.getElementById('btn-rami-sec').addEventListener('click', openRamiCheckModal);
 
+    // Hand Sorting & Arrow Reordering
     document.getElementById('btn-sort-rank').addEventListener('click', () => {
       const sorted = sortHandByRank(getOrderedMyHand());
       state.localHandOrder = sorted.map(c => c.id);
       renderGame();
     });
+
     document.getElementById('btn-sort-suit').addEventListener('click', () => {
       const sorted = sortHandBySuit(getOrderedMyHand());
       state.localHandOrder = sorted.map(c => c.id);
       renderGame();
     });
+
     document.getElementById('btn-move-left').addEventListener('click', () => {
+      if (!state.selectedCardId) return;
       const idx = state.localHandOrder.indexOf(state.selectedCardId);
       if (idx > 0) {
         [state.localHandOrder[idx - 1], state.localHandOrder[idx]] = [state.localHandOrder[idx], state.localHandOrder[idx - 1]];
         renderGame();
       }
     });
+
     document.getElementById('btn-move-right').addEventListener('click', () => {
+      if (!state.selectedCardId) return;
       const idx = state.localHandOrder.indexOf(state.selectedCardId);
       if (idx >= 0 && idx < state.localHandOrder.length - 1) {
         [state.localHandOrder[idx + 1], state.localHandOrder[idx]] = [state.localHandOrder[idx], state.localHandOrder[idx + 1]];
