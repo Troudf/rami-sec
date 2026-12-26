@@ -15,8 +15,8 @@
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- PeerJS (WebRTC) for serverless 2-player online mode -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- MQTT.js over Secure WebSocket (works reliably on 4G/5G & Wi-Fi, zero server setup) -->
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
   <!-- Google Fonts: Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -440,7 +440,7 @@
         <p class="text-emerald-200/80 text-xs mt-1">Donne ce code à ton adversaire pour lancer la partie à deux.</p>
         <div class="flex items-center justify-center sm:justify-start gap-2 text-emerald-200 text-xs mt-4">
           <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping"></span>
-          <span>En attente du 2ᵉ joueur...</span>
+          <span id="lobby-status-text">En attente du 2ᵉ joueur...</span>
         </div>
         <button id="btn-cancel-lobby" class="mt-4 px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-200 font-semibold text-xs transition">
           Annuler
@@ -830,9 +830,13 @@
     const state = {
       mode: null, // 'solo' | 'online'
       roomCode: null,
+      roomTopic: null,
       myIndex: 0,
-      peer: null,
-      conn: null,
+      clientId: 'rami_' + Math.random().toString(36).slice(2, 10),
+      mqttClient: null,
+      brokerFallbackTimer: null,
+      joinRetryTimer: null,
+      msgSeq: 0,
       hostName: 'Joueur 1',
       game: null,
       selectedCardId: null,
@@ -960,35 +964,66 @@
     }
 
     // =========================================================================
-    // 3. PEERJS NETWORK STATUS (100% STANDALONE 2-PLAYER WEBRTC)
+    // 3. MQTT WEBSOCKET NETWORK (RELIABLE ON 4G/5G & WI-FI, ZERO SERVER SETUP)
     // =========================================================================
-    const PEER_PREFIX = 'ramisec-fr-2026-';
-    let peerReady = false;
+    const MQTT_BROKERS = [
+      'wss://broker.emqx.io:8084/mqtt',
+      'wss://broker.hivemq.com:8884/mqtt'
+    ];
+    const TOPIC_PREFIX = 'ramisec-fr-2026-v2/room/';
+    let networkReady = false;
 
     function initNetworkStatus() {
       const fbDot = document.getElementById('fb-dot');
       const fbText = document.getElementById('fb-text');
-      if (typeof window.Peer !== 'undefined') {
-        peerReady = true;
+      if (typeof window.mqtt !== 'undefined') {
+        networkReady = true;
         fbDot.className = "w-2 h-2 rounded-full bg-emerald-400";
         fbText.textContent = "En ligne prêt (2J & Solo)";
       } else {
-        peerReady = false;
+        networkReady = false;
         fbDot.className = "w-2 h-2 rounded-full bg-amber-400";
         fbText.textContent = "Hors-ligne (Solo dispo)";
       }
     }
 
-    function cleanupPeer() {
-      if (state.conn) {
-        try { state.conn.close(); } catch (_) {}
-        state.conn = null;
+    function cleanupNetwork() {
+      if (state.brokerFallbackTimer) {
+        clearTimeout(state.brokerFallbackTimer);
+        state.brokerFallbackTimer = null;
       }
-      if (state.peer) {
-        try { state.peer.destroy(); } catch (_) {}
-        state.peer = null;
+      if (state.joinRetryTimer) {
+        clearInterval(state.joinRetryTimer);
+        state.joinRetryTimer = null;
+      }
+      if (state.mqttClient) {
+        try { state.mqttClient.end(true); } catch (_) {}
+        state.mqttClient = null;
+      }
+      state.roomTopic = null;
+    }
+
+    function publishMessage(payload) {
+      if (!state.mqttClient || !state.roomTopic) return;
+      try {
+        state.mqttClient.publish(
+          state.roomTopic,
+          JSON.stringify({ ...payload, from: state.clientId }),
+          { qos: 1 }
+        );
+      } catch (err) {
+        console.error("Erreur d'envoi MQTT:", err);
       }
     }
+
+    // Auto-reconnect cleanly if player switches app (e.g., to send the code via SMS/WhatsApp)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.mode === 'online' && state.mqttClient) {
+        if (!state.mqttClient.connected) {
+          try { state.mqttClient.reconnect(); } catch (_) {}
+        }
+      }
+    });
 
     // =========================================================================
     // 4. CARD & DECK UTILITIES
@@ -1274,7 +1309,7 @@
         el.style.opacity = '0';
         el.style.transition = 'opacity 0.3s ease';
         setTimeout(() => el.remove(), 300);
-      }, 2600);
+      }, 2800);
     }
 
     function showScreen(name) {
@@ -1775,13 +1810,9 @@
       state.game = newGame;
       renderGame();
 
-      if (state.mode === 'online' && state.conn && state.conn.open) {
-        try {
-          state.conn.send({ type: 'state', game: newGame });
-        } catch (err) {
-          console.error("Erreur sync PeerJS:", err);
-          showToast("Erreur d'envoi vers ton adversaire.", "error");
-        }
+      if (state.mode === 'online' && state.mqttClient) {
+        state.msgSeq += 1;
+        publishMessage({ type: 'state', game: newGame, seq: state.msgSeq });
       } else if (state.mode === 'solo') {
         if (newGame.status === 'playing' && newGame.turn === 1) {
           setTimeout(runAITurn, 650);
@@ -1915,7 +1946,6 @@
           } else if (top.suit === 'J') {
             takeDiscard = true;
           } else {
-            // Check if taking top card lowers best deadwood after a discard
             let bestAfter = curPts;
             for (const c of withTop) {
               if (c.id === top.id) continue;
@@ -1942,7 +1972,7 @@
         return;
       }
 
-      // 3. Pick best discard (minimizes remaining deadwood, avoids discarding jokers)
+      // 3. Pick best discard
       let bestDiscardIdx = 0;
       let lowestPts = Infinity;
       for (let i = 0; i < aiHand.length; i++) {
@@ -1964,7 +1994,7 @@
     }
 
     // =========================================================================
-    // 8. MULTIPLAYER ROOMS (PEERJS WEBRTC — ZERO SERVER)
+    // 8. MULTIPLAYER ROOMS (MQTT OVER WSS WITH AUTOMATIC FALLBACK)
     // =========================================================================
     function generateRoomCode() {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1973,90 +2003,162 @@
       return code;
     }
 
-    function setupConnectionHandlers(conn, isHost) {
-      state.conn = conn;
+    function connectToOnlineRoom({ code, isHost, playerName, brokerIndex = 0 }) {
+      cleanupNetwork();
 
-      conn.on('data', (msg) => {
-        if (!msg || typeof msg !== 'object') return;
+      const brokerUrl = MQTT_BROKERS[brokerIndex];
+      const topic = TOPIC_PREFIX + code;
+      state.roomCode = code;
+      state.roomTopic = topic;
+
+      let connectedOnce = false;
+      const client = window.mqtt.connect(brokerUrl, {
+        clientId: state.clientId + '_' + Math.random().toString(36).slice(2, 6),
+        clean: true,
+        connectTimeout: 5500,
+        reconnectPeriod: 2500
+      });
+      state.mqttClient = client;
+
+      // Fallback to second broker if first doesn't connect in 5.5s
+      state.brokerFallbackTimer = setTimeout(() => {
+        if (!connectedOnce) {
+          if (brokerIndex + 1 < MQTT_BROKERS.length) {
+            showToast("Bascule sur le serveur de secours...", "info");
+            connectToOnlineRoom({ code, isHost, playerName, brokerIndex: brokerIndex + 1 });
+          } else {
+            showToast("Impossible de joindre le serveur de jeu. Vérifie ta connexion.", "error");
+            quitToHome(false);
+          }
+        }
+      }, 5500);
+
+      client.on('connect', () => {
+        connectedOnce = true;
+        if (state.brokerFallbackTimer) {
+          clearTimeout(state.brokerFallbackTimer);
+          state.brokerFallbackTimer = null;
+        }
+
+        client.subscribe(topic, { qos: 1 }, (err) => {
+          if (err) {
+            showToast("Erreur d'abonnement à la salle.", "error");
+            quitToHome(false);
+            return;
+          }
+
+          if (isHost) {
+            if (!state.game) {
+              showScreen('lobby');
+              document.getElementById('lobby-room-code').textContent = code;
+              document.getElementById('lobby-status-text').textContent = "Connecté • En attente du 2ᵉ joueur...";
+            } else {
+              // Reconnected mid-game: re-sync state
+              publishMessage({ type: 'state', game: state.game, seq: state.msgSeq });
+            }
+          } else if (!state.game) {
+            // Guest: send join request immediately and retry every 2s (up to 16s)
+            let attempts = 0;
+            const sendJoin = () => {
+              attempts++;
+              if (state.game) {
+                clearInterval(state.joinRetryTimer);
+                state.joinRetryTimer = null;
+                return;
+              }
+              if (attempts > 8) {
+                clearInterval(state.joinRetryTimer);
+                state.joinRetryTimer = null;
+                showToast(`Salle ${code} introuvable. Vérifie que le 1ᵉʳ joueur est sur l'écran d'attente.`, "error");
+                quitToHome(false);
+                return;
+              }
+              publishMessage({ type: 'join', name: playerName });
+            };
+            sendJoin();
+            state.joinRetryTimer = setInterval(sendJoin, 2000);
+          }
+        });
+      });
+
+      client.on('message', (_topic, payloadBuffer) => {
+        let msg = null;
+        try {
+          msg = JSON.parse(payloadBuffer.toString());
+        } catch (_) {
+          return;
+        }
+        if (!msg || msg.from === state.clientId) return;
 
         if (msg.type === 'join' && isHost) {
           const guestName = msg.name || 'Joueur 2';
-          const initialGame = createNewRoundState(null, state.hostName, guestName);
-          state.game = initialGame;
-          showScreen('game');
-          renderGame();
-          conn.send({ type: 'state', game: initialGame });
-          showToast(`${guestName} a rejoint la partie !`, 'success');
+          if (!state.game) {
+            const initialGame = createNewRoundState(null, state.hostName, guestName);
+            state.game = initialGame;
+            state.msgSeq = 1;
+            showScreen('game');
+            renderGame();
+            publishMessage({ type: 'state', game: initialGame, seq: state.msgSeq });
+            showToast(`${guestName} a rejoint la partie !`, 'success');
+          } else {
+            // Guest missed the first state packet: resend
+            publishMessage({ type: 'state', game: state.game, seq: state.msgSeq });
+          }
         } else if (msg.type === 'state' && msg.game) {
-          state.game = msg.game;
-          showScreen('game');
-          renderGame();
+          if (state.joinRetryTimer) {
+            clearInterval(state.joinRetryTimer);
+            state.joinRetryTimer = null;
+          }
+          const incomingSeq = msg.seq || 0;
+          if (!state.game || incomingSeq >= state.msgSeq) {
+            state.msgSeq = Math.max(state.msgSeq, incomingSeq);
+            state.game = msg.game;
+            showScreen('game');
+            renderGame();
+          }
         } else if (msg.type === 'quit') {
           showToast("Ton adversaire a quitté la partie.", "error");
           quitToHome(false);
         }
       });
 
-      conn.on('close', () => {
+      client.on('reconnect', () => {
         if (state.mode === 'online') {
-          showToast("Connexion perdue avec ton adversaire.", "error");
-          quitToHome(false);
+          const statusEl = document.getElementById('lobby-status-text');
+          if (statusEl) statusEl.textContent = "Reconnexion en cours...";
         }
       });
 
-      conn.on('error', (err) => {
-        console.error("Erreur connexion PeerJS:", err);
-        showToast("Erreur de connexion réseau.", "error");
+      client.on('error', (err) => {
+        console.error("Erreur MQTT:", err);
       });
     }
 
     function createOnlineRoom() {
-      if (!peerReady || typeof window.Peer === 'undefined') {
+      if (!networkReady || typeof window.mqtt === 'undefined') {
         showToast("Connexion internet requise pour le mode 2 Joueurs.", "error");
         return;
       }
 
-      cleanupPeer();
       const playerName = document.getElementById('input-player-name').value.trim() || 'Joueur 1';
       const code = generateRoomCode();
 
       state.mode = 'online';
-      state.roomCode = code;
       state.myIndex = 0;
       state.hostName = playerName;
+      state.game = null;
+      state.msgSeq = 0;
       state.localHandOrder = [];
 
-      showToast("Création de la salle...", "info");
+      showScreen('lobby');
+      document.getElementById('lobby-room-code').textContent = code;
+      document.getElementById('lobby-status-text').textContent = "Connexion au serveur...";
 
-      const peer = new window.Peer(PEER_PREFIX + code, { debug: 1 });
-      state.peer = peer;
-
-      peer.on('open', () => {
-        showScreen('lobby');
-        document.getElementById('lobby-room-code').textContent = code;
-      });
-
-      peer.on('connection', (conn) => {
-        if (state.conn && state.conn.open) {
-          conn.close();
-          return;
-        }
-        setupConnectionHandlers(conn, true);
-      });
-
-      peer.on('error', (err) => {
-        console.error("Erreur PeerJS Host:", err);
-        if (err.type === 'unavailable-id') {
-          createOnlineRoom();
-        } else {
-          showToast("Impossible de créer la salle. Réessaie.", "error");
-          quitToHome(false);
-        }
-      });
+      connectToOnlineRoom({ code, isHost: true, playerName, brokerIndex: 0 });
     }
 
     function joinOnlineRoom() {
-      if (!peerReady || typeof window.Peer === 'undefined') {
+      if (!networkReady || typeof window.mqtt === 'undefined') {
         showToast("Connexion internet requise pour le mode 2 Joueurs.", "error");
         return;
       }
@@ -2068,48 +2170,18 @@
       }
       const playerName = document.getElementById('input-player-name').value.trim() || 'Joueur 2';
 
-      cleanupPeer();
       state.mode = 'online';
-      state.roomCode = code;
       state.myIndex = 1;
+      state.game = null;
+      state.msgSeq = 0;
       state.localHandOrder = [];
 
       showToast(`Connexion à la salle ${code}...`, "info");
-
-      const peer = new window.Peer({ debug: 1 });
-      state.peer = peer;
-
-      const connectTimeout = setTimeout(() => {
-        if (!state.conn || !state.conn.open) {
-          showToast("Aucune partie trouvée avec ce code.", "error");
-          quitToHome(false);
-        }
-      }, 10000);
-
-      peer.on('open', () => {
-        const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
-        setupConnectionHandlers(conn, false);
-
-        conn.on('open', () => {
-          clearTimeout(connectTimeout);
-          conn.send({ type: 'join', name: playerName });
-        });
-      });
-
-      peer.on('error', (err) => {
-        clearTimeout(connectTimeout);
-        console.error("Erreur PeerJS Guest:", err);
-        if (err.type === 'peer-unavailable') {
-          showToast("Aucune partie trouvée avec ce code.", "error");
-        } else {
-          showToast("Impossible de rejoindre la salle.", "error");
-        }
-        quitToHome(false);
-      });
+      connectToOnlineRoom({ code, isHost: false, playerName, brokerIndex: 0 });
     }
 
     function startSoloGame() {
-      cleanupPeer();
+      cleanupNetwork();
       const playerName = document.getElementById('input-player-name').value.trim() || 'Moi';
       state.mode = 'solo';
       state.roomCode = null;
@@ -2123,13 +2195,14 @@
     }
 
     function quitToHome(notifyPeer = true) {
-      if (notifyPeer && state.conn && state.conn.open) {
-        try { state.conn.send({ type: 'quit' }); } catch (_) {}
+      if (notifyPeer && state.mode === 'online' && state.mqttClient) {
+        publishMessage({ type: 'quit' });
       }
-      cleanupPeer();
+      setTimeout(() => cleanupNetwork(), notifyPeer ? 150 : 0);
       state.mode = null;
       state.roomCode = null;
       state.game = null;
+      state.msgSeq = 0;
       state.selectedCardId = null;
       resetDiscardConfirm();
       document.getElementById('modal-round-end').classList.add('hidden');
@@ -2147,9 +2220,9 @@
     document.getElementById('btn-create-room').addEventListener('click', createOnlineRoom);
     document.getElementById('btn-join-room').addEventListener('click', joinOnlineRoom);
     document.getElementById('btn-play-solo').addEventListener('click', startSoloGame);
-    document.getElementById('btn-cancel-lobby').addEventListener('click', quitToHome);
-    document.getElementById('btn-quit-game').addEventListener('click', quitToHome);
-    document.getElementById('btn-end-quit').addEventListener('click', quitToHome);
+    document.getElementById('btn-cancel-lobby').addEventListener('click', () => quitToHome(true));
+    document.getElementById('btn-quit-game').addEventListener('click', () => quitToHome(true));
+    document.getElementById('btn-end-quit').addEventListener('click', () => quitToHome(true));
 
     document.getElementById('btn-copy-code').addEventListener('click', () => {
       const code = document.getElementById('lobby-room-code').textContent;
