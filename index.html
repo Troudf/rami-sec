@@ -103,7 +103,7 @@
         repeating-linear-gradient(45deg, rgba(255,255,255,0.012) 0px, rgba(255,255,255,0.012) 2px, transparent 2px, transparent 6px);
     }
 
-    /* Portrait Orientation Warning Overlay (shown on narrow portrait screens unless dismissed) */
+    /* Portrait Orientation Warning Overlay */
     #portrait-overlay {
       display: none;
     }
@@ -113,7 +113,7 @@
       }
     }
 
-    /* Playing Card Styling — optimized for 14 cards side-by-side in landscape */
+    /* Playing Card Styling */
     .playing-card {
       position: relative;
       width: var(--card-w);
@@ -150,6 +150,20 @@
       background: linear-gradient(145deg, #fef3c7 0%, #fde68a 45%, #f59e0b 100%);
       border: 1.5px solid #d97706;
       color: #78350f;
+    }
+
+    .playing-card.joker-manual-badge::after {
+      content: "M";
+      position: absolute;
+      top: 2px;
+      right: 3px;
+      font-size: 8px;
+      font-weight: 900;
+      line-height: 1;
+      padding: 1px 3px;
+      border-radius: 4px;
+      background: rgba(120, 53, 15, 0.85);
+      color: #fef3c7;
     }
 
     .playing-card.table-card {
@@ -211,7 +225,7 @@
       margin-left: -7px;
     }
 
-    /* Hand Row — fits all 14 cards cleanly side-by-side in landscape */
+    /* Hand Row */
     .hand-row {
       display: flex;
       align-items: flex-end;
@@ -236,6 +250,13 @@
       flex-direction: column;
       align-items: center;
       flex-shrink: 0;
+      padding: 2px 3px;
+      border-radius: 12px;
+      transition: background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .meld-group.joker-drop-hover {
+      background-color: rgba(251, 191, 36, 0.18);
+      box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.75);
     }
     .meld-cards {
       display: flex;
@@ -272,6 +293,42 @@
       background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.28), transparent);
       border-radius: 9999px;
       flex-shrink: 0;
+    }
+
+    /* Golden Halo around Player Hand on Your Turn */
+    @keyframes turnHalo {
+      0%, 100% {
+        border-color: rgba(251, 191, 36, 0.85);
+        box-shadow: 0 0 18px rgba(251, 191, 36, 0.32), inset 0 0 14px rgba(251, 191, 36, 0.12);
+      }
+      50% {
+        border-color: rgba(253, 224, 71, 1);
+        box-shadow: 0 0 28px rgba(251, 191, 36, 0.55), inset 0 0 20px rgba(251, 191, 36, 0.2);
+      }
+    }
+    #hand-footer.my-turn-glow {
+      animation: turnHalo 2s ease-in-out infinite;
+    }
+
+    /* Flash Turn Banner Animation */
+    @keyframes turnFlashAnim {
+      0% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+      18% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+      30% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -62%) scale(0.95); }
+    }
+    .turn-flash-show {
+      animation: turnFlashAnim 1.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Flying Card Animation Element */
+    .flying-card {
+      position: fixed;
+      z-index: 105;
+      pointer-events: none;
+      margin: 0 !important;
+      will-change: transform, opacity;
     }
 
     /* Confirm discard pulse */
@@ -347,6 +404,11 @@
 
   <!-- ==================== TOAST NOTIFICATION ==================== -->
   <div id="toast-container" class="fixed top-2.5 left-1/2 -translate-x-1/2 z-[110] pointer-events-none w-[90%] max-w-md flex flex-col items-center gap-1.5"></div>
+
+  <!-- ==================== TURN FLASH BANNER (1.5s) ==================== -->
+  <div id="turn-flash-banner" class="hidden fixed top-[38%] left-1/2 z-[108] pointer-events-none px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-emerald-950 font-black text-sm sm:text-lg shadow-2xl border-2 border-white/80 tracking-tight whitespace-nowrap">
+    🎯 À toi de jouer !
+  </div>
 
   <!-- ==================== HOME SCREEN (LANDSCAPE FRIENDLY) ==================== -->
   <section id="screen-home" class="flex-1 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
@@ -461,7 +523,7 @@
   <!-- ==================== GAME SCREEN (100% LANDSCAPE LAYOUT) ==================== -->
   <section id="screen-game" class="hidden flex-1 flex flex-col justify-between h-[100dvh] w-full max-w-6xl mx-auto px-2 sm:px-3 py-1.5">
 
-    <!-- 1. SLIM TOP BAR: Scores (/100), Round, Turn Status, Room Code, Rules, Quit -->
+    <!-- 1. SLIM TOP BAR -->
     <header class="bg-emerald-950/80 backdrop-blur-md border border-emerald-400/25 rounded-2xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2 shrink-0">
       <!-- My Score Gauge -->
       <div class="flex items-center gap-2 min-w-0">
@@ -494,7 +556,7 @@
         En attente...
       </div>
 
-      <!-- Right: Round, Room Code, Options, Rules, Quit -->
+      <!-- Right: Round, Room Code, Fullscreen, Options, Rules, Quit -->
       <div class="flex items-center gap-1.5 shrink-0">
         <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-900/70 border border-emerald-500/25 text-[11px] font-bold text-emerald-200">
           <span>M.<span id="round-number">1</span></span>
@@ -519,14 +581,16 @@
     <!-- 2. HORIZONTAL CENTER ZONE: Opponent Hand | Deck & Discard | Action Buttons -->
     <main class="flex-1 flex items-center justify-between gap-2 sm:gap-4 px-1 sm:px-4 min-h-0">
 
-      <!-- Left: Opponent Hidden Hand -->
-      <div class="flex flex-col items-center justify-center bg-emerald-950/45 border border-emerald-400/20 rounded-2xl p-2 sm:p-3 min-w-[110px] sm:min-w-[175px]">
-        <div class="flex items-center gap-1.5 mb-1.5">
+      <!-- Left: Opponent Hidden Hand + Last Draw Action Badge -->
+      <div class="flex flex-col items-center justify-center bg-emerald-950/45 border border-emerald-400/20 rounded-2xl p-2 sm:p-3 min-w-[115px] sm:min-w-[180px]">
+        <div class="flex items-center gap-1.5 mb-1">
           <span id="opp-avatar" class="text-base">👤</span>
           <span class="text-xs font-bold text-emerald-100"><span id="opp-card-count">13</span> cartes</span>
           <span id="opp-turn-badge" class="hidden w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
         </div>
         <div id="opp-hand-fan" class="flex items-center justify-center max-w-[155px] overflow-hidden py-0.5"></div>
+        <!-- Persistent Opponent Draw Indicator -->
+        <div id="opp-last-action" class="hidden mt-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold border whitespace-nowrap"></div>
       </div>
 
       <!-- Center: Deck & Discard Piles -->
@@ -570,8 +634,11 @@
       </div>
     </main>
 
-    <!-- 3. WIDE BOTTOM ZONE: Player's 13/14 Cards + Compact Sort/Reorder Bar -->
-    <footer class="bg-emerald-950/80 backdrop-blur-md border border-emerald-400/25 rounded-2xl px-2 py-1.5 shadow-2xl shrink-0">
+    <!-- 3. WIDE BOTTOM ZONE: Joker Quick Bar + Player's 13/14 Cards + Compact Toolbar -->
+    <footer id="hand-footer" class="bg-emerald-950/80 backdrop-blur-md border-2 border-emerald-400/25 rounded-2xl px-2 py-1.5 shadow-2xl shrink-0 transition-all duration-300">
+      <!-- Joker Placement Quick Bar (shown only when a Joker is selected in grouped mode) -->
+      <div id="joker-quick-bar" class="hidden mb-1 pb-1 border-b border-amber-400/25 flex items-center gap-1.5 overflow-x-auto thin-scroll text-[11px]"></div>
+
       <!-- Hand Row -->
       <div id="player-hand" class="hand-row"></div>
 
@@ -685,11 +752,20 @@
           <input id="opt-show-deadwood" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
         </label>
 
-        <!-- 8. Sounds & Vibrations -->
-        <div class="bg-white/5 border border-white/10 rounded-2xl p-3 flex items-center justify-between gap-3">
+        <!-- 8. Dedicated Turn Chime -->
+        <label class="bg-white/5 border border-white/10 rounded-2xl p-3 flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div class="font-extrabold text-white">🔔 Son de début de tour</div>
+            <div class="text-[10px] text-slate-300 mt-0.5">Carillon distinctif quand c'est à toi</div>
+          </div>
+          <input id="opt-turn-sound" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
+        </label>
+
+        <!-- 9. Card Sounds & Vibrations -->
+        <div class="sm:col-span-2 bg-white/5 border border-white/10 rounded-2xl p-3 flex items-center justify-around gap-3">
           <label class="flex items-center gap-2 cursor-pointer">
             <input id="opt-sound" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
-            <span class="font-extrabold text-white">🔊 Sons</span>
+            <span class="font-extrabold text-white">🔊 Sons de cartes</span>
           </label>
           <label class="flex items-center gap-2 cursor-pointer">
             <input id="opt-vibrate" type="checkbox" class="w-5 h-5 accent-amber-400 rounded cursor-pointer" />
@@ -813,6 +889,7 @@
       showArrows: true,
       safeDiscard: true,
       sound: true,
+      turnSound: true,      // Dedicated toggleable turn chime
       vibrate: true,
       showDeadwood: true
     };
@@ -849,7 +926,12 @@
       options: loadOptions(),
       discardConfirmPending: false,
       discardConfirmTimer: null,
-      lastTurnNotified: null
+      lastTurnNotified: null,
+      turnFlashTimer: null,
+      lastAnimatedDrawId: null,
+      // Per-joker manual placement overrides (disables auto placement for that joker)
+      // { [jokerId]: { target: 'free' | 'meld' | 'pair', targetKey?: string, cardIds?: string[], side?: 'start' | 'end' } }
+      jokerOverrides: {}
     };
 
     // =========================================================================
@@ -857,19 +939,25 @@
     // =========================================================================
     let audioCtx = null;
 
+    function getAudioCtx() {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
     function playSound(type) {
       if (!state.options.sound) return;
       try {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return;
-        if (!audioCtx) audioCtx = new Ctx();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const ctx = getAudioCtx();
+        if (!ctx) return;
 
-        const now = audioCtx.currentTime;
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
         osc.connect(gain);
-        gain.connect(audioCtx.destination);
+        gain.connect(ctx.destination);
 
         if (type === 'card') {
           osc.type = 'triangle';
@@ -879,14 +967,6 @@
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
           osc.start(now);
           osc.stop(now + 0.07);
-        } else if (type === 'turn') {
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(660, now);
-          osc.frequency.setValueAtTime(880, now + 0.08);
-          gain.gain.setValueAtTime(0.06, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-          osc.start(now);
-          osc.stop(now + 0.21);
         } else if (type === 'win') {
           osc.type = 'triangle';
           osc.frequency.setValueAtTime(523.25, now);
@@ -901,11 +981,53 @@
       } catch (_) {}
     }
 
+    // Dedicated pleasant 2-note bell chime for "Your Turn"
+    function playTurnSound() {
+      if (!state.options.turnSound) return;
+      try {
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+
+        const now = ctx.currentTime;
+        const notes = [
+          { freq: 587.33, start: 0, dur: 0.14 },     // D5
+          { freq: 880.00, start: 0.11, dur: 0.26 }   // A5
+        ];
+
+        notes.forEach(n => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(n.freq, now + n.start);
+          gain.gain.setValueAtTime(0.001, now + n.start);
+          gain.gain.linearRampToValueAtTime(0.09, now + n.start + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + n.start);
+          osc.stop(now + n.start + n.dur + 0.02);
+        });
+      } catch (_) {}
+    }
+
     function triggerVibrate(pattern) {
       if (!state.options.vibrate) return;
       try {
         if (navigator.vibrate) navigator.vibrate(pattern);
       } catch (_) {}
+    }
+
+    function showTurnFlashBanner() {
+      const el = document.getElementById('turn-flash-banner');
+      if (!el) return;
+      if (state.turnFlashTimer) clearTimeout(state.turnFlashTimer);
+      el.classList.remove('hidden', 'turn-flash-show');
+      void el.offsetWidth; // restart CSS animation
+      el.classList.add('turn-flash-show');
+      state.turnFlashTimer = setTimeout(() => {
+        el.classList.add('hidden');
+        el.classList.remove('turn-flash-show');
+      }, 1550);
     }
 
     function resetDiscardConfirm() {
@@ -925,7 +1047,6 @@
     function applyOptionsToUI() {
       const opt = state.options;
 
-      // Body size & theme classes
       document.body.classList.remove('size-0', 'size-15', 'size-25', 'size-35');
       document.body.classList.add(`size-${opt.cardSize}`);
 
@@ -936,7 +1057,6 @@
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) metaTheme.setAttribute('content', themeColors[opt.theme] || '#022c22');
 
-      // Size buttons active state
       document.querySelectorAll('.opt-size-btn').forEach(btn => {
         const active = btn.dataset.optSize === String(opt.cardSize);
         btn.className = active
@@ -944,23 +1064,21 @@
           : 'opt-size-btn py-1.5 rounded-lg font-bold bg-white/10 text-slate-200 hover:bg-white/20 transition';
       });
 
-      // Theme buttons active state
       document.querySelectorAll('.opt-theme-btn').forEach(btn => {
         const active = btn.dataset.optTheme === opt.theme;
         btn.classList.toggle('ring-2', active);
         btn.classList.toggle('ring-amber-400', active);
       });
 
-      // Checkboxes
       document.getElementById('opt-four-color').checked = !!opt.fourColor;
       document.getElementById('opt-group-melds').checked = !!opt.groupMelds;
       document.getElementById('opt-show-arrows').checked = !!opt.showArrows;
       document.getElementById('opt-safe-discard').checked = !!opt.safeDiscard;
       document.getElementById('opt-show-deadwood').checked = !!opt.showDeadwood;
+      document.getElementById('opt-turn-sound').checked = !!opt.turnSound;
       document.getElementById('opt-sound').checked = !!opt.sound;
       document.getElementById('opt-vibrate').checked = !!opt.vibrate;
 
-      // Toggle UI widgets
       document.getElementById('reorder-arrows-wrap').classList.toggle('hidden', !opt.showArrows);
       document.getElementById('deadwood-live-badge').classList.toggle('hidden', !opt.showDeadwood);
 
@@ -1020,7 +1138,6 @@
       }
     }
 
-    // Auto-reconnect cleanly if player switches app (e.g., to send the code via SMS/WhatsApp)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && state.mode === 'online' && state.mqttClient) {
         if (!state.mqttClient.connected) {
@@ -1044,6 +1161,12 @@
       if (rank === 12) return 'D';
       if (rank === 13) return 'R';
       return String(rank);
+    }
+
+    function cardShortName(card) {
+      if (!card) return '';
+      if (card.suit === 'J') return '🃏 Joker';
+      return `${rankLabel(card.rank)}${SUIT_SYMBOL[card.suit]}`;
     }
 
     function cardPoints(card) {
@@ -1094,7 +1217,7 @@
     }
 
     // =========================================================================
-    // 5. RAMI SEC SOLVER (EXACT BACKTRACKING) & LOSER DEADWOOD MINIMIZER
+    // 5. RAMI SEC SOLVER (EXACT BACKTRACKING) & NATURAL JOKER PLACEMENT
     // =========================================================================
     function generateMeldsWithAnchor(anchorCard, remainingCards) {
       const results = [];
@@ -1104,7 +1227,7 @@
       const jokers = others.filter(c => c.suit === 'J');
       const reals = others.filter(c => c.suit !== 'J');
 
-      // 1. SETS (Brelan / Carré): 3 or 4 cards, same rank, distinct suits
+      // 1. SETS (Brelan / Carré)
       const sameRank = reals.filter(c => c.rank === anchorCard.rank && c.suit !== anchorCard.suit);
       const bySuit = {};
       for (const c of sameRank) {
@@ -1130,7 +1253,7 @@
         }
       }
 
-      // 2. RUNS (Suites): 3+ consecutive cards of same suit (Ace=1 or Ace=14, no K-A-2)
+      // 2. RUNS (Suites) — with NATURAL Joker insertion in exact sequence position
       const suit = anchorCard.suit;
       const sameSuit = reals.filter(c => c.suit === suit);
       for (const aceVal of [1, 14]) {
@@ -1149,17 +1272,26 @@
           for (let end = Math.max(anchorVal, start + 2); end <= highBound; end++) {
             const len = end - start + 1;
             if (len > remainingCards.length) break;
-            const meldReals = [];
+
             let missing = 0;
             for (let v = start; v <= end; v++) {
-              if (valMap[v]) meldReals.push(valMap[v]);
-              else missing++;
+              if (!valMap[v]) missing++;
             }
             if (missing <= jokers.length) {
+              // Build cards in natural ascending order so Jokers fill interior gaps (e.g., 7♥ 🃏 9♥)
+              const orderedRun = [];
+              let jIdx = 0;
+              for (let v = start; v <= end; v++) {
+                if (valMap[v]) orderedRun.push(valMap[v]);
+                else orderedRun.push(jokers[jIdx++]);
+              }
               results.push({
-                cards: [...meldReals, ...jokers.slice(0, missing)],
+                cards: orderedRun,
                 type: 'run',
-                pure: missing === 0
+                pure: missing === 0,
+                suit,
+                startVal: start,
+                endVal: end
               });
             }
           }
@@ -1296,7 +1428,349 @@
     }
 
     // =========================================================================
-    // 6. UI HELPERS & RENDERING
+    // 6. MANUAL JOKER PLACEMENT ENGINE (FOR VISUAL HAND DISPLAY)
+    // =========================================================================
+    function getMeldKey(meld) {
+      const realIds = meld.cards.filter(c => c.suit !== 'J').map(c => c.id).sort();
+      return `${meld.type}:${realIds.join(',')}`;
+    }
+
+    function getMeldShortLabel(meld) {
+      const reals = meld.cards.filter(c => c.suit !== 'J');
+      if (meld.type === 'set') {
+        const r = reals[0] ? rankLabel(reals[0].rank) : '?';
+        return `${meld.cards.length === 4 ? 'Carré' : 'Brelan'} de ${r}`;
+      }
+      const s = reals[0] ? SUIT_SYMBOL[reals[0].suit] : '';
+      return `Suite ${s}`;
+    }
+
+    function insertJokerIntoRun(cards, joker, preferredSide = 'end') {
+      const reals = cards.filter(c => c.suit !== 'J');
+      const existingJokers = cards.filter(c => c.suit === 'J' && c.id !== joker.id);
+      const allJokers = [...existingJokers, joker];
+      if (reals.length === 0) return [...cards, joker];
+
+      const hasHigh = reals.some(c => c.rank >= 11);
+      const aceVal = hasHigh ? 14 : 1;
+      const vals = reals.map(c => ({ card: c, v: c.rank === 1 ? aceVal : c.rank })).sort((a, b) => a.v - b.v);
+      const minV = vals[0].v;
+      const maxV = vals[vals.length - 1].v;
+      const valMap = {};
+      vals.forEach(item => { valMap[item.v] = item.card; });
+
+      // First fill internal gaps naturally
+      const result = [];
+      let jIdx = 0;
+      for (let v = minV; v <= maxV; v++) {
+        if (valMap[v]) result.push(valMap[v]);
+        else if (jIdx < allJokers.length) result.push(allJokers[jIdx++]);
+      }
+      // Remaining jokers go to preferredSide (start or end) respecting bounds
+      while (jIdx < allJokers.length) {
+        const canStart = minV > (aceVal === 14 ? 2 : 1);
+        const canEnd = maxV < (aceVal === 14 ? 14 : 13);
+        if (preferredSide === 'start' && canStart) {
+          result.unshift(allJokers[jIdx++]);
+        } else if (canEnd) {
+          result.push(allJokers[jIdx++]);
+        } else {
+          result.unshift(allJokers[jIdx++]);
+        }
+      }
+      return result;
+    }
+
+    function canAcceptExtraJoker(meld) {
+      if (meld.type === 'set') return meld.cards.length < 4;
+      if (meld.type === 'run') return meld.cards.length < 13;
+      return false;
+    }
+
+    // Detect 2-card partial combinations in deadwood that a Joker could complete
+    function findTwoCardCandidates(deadwood) {
+      const reals = deadwood.filter(c => c.suit !== 'J');
+      const candidates = [];
+      const seen = new Set();
+
+      for (let i = 0; i < reals.length; i++) {
+        for (let j = i + 1; j < reals.length; j++) {
+          const a = reals[i];
+          const b = reals[j];
+
+          // Pair of same rank, different suits -> Brelan with Joker
+          if (a.rank === b.rank && a.suit !== b.suit) {
+            const key = `pair-set:${[a.id, b.id].sort().join(',')}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              candidates.push({
+                key,
+                type: 'set',
+                cardIds: [a.id, b.id],
+                label: `Paire ${rankLabel(a.rank)}${SUIT_SYMBOL[a.suit]}/${SUIT_SYMBOL[b.suit]}`
+              });
+            }
+          }
+
+          // Two cards of same suit with diff 1 or 2 -> Suite with Joker
+          if (a.suit === b.suit && a.rank !== b.rank) {
+            for (const aceVal of [1, 14]) {
+              const va = a.rank === 1 ? aceVal : a.rank;
+              const vb = b.rank === 1 ? aceVal : b.rank;
+              const diff = Math.abs(va - vb);
+              if (diff === 1 || diff === 2) {
+                const key = `pair-run:${[a.id, b.id].sort().join(',')}`;
+                if (!seen.has(key)) {
+                  seen.add(key);
+                  const low = va < vb ? a : b;
+                  const high = va < vb ? b : a;
+                  candidates.push({
+                    key,
+                    type: 'run',
+                    cardIds: [low.id, high.id],
+                    label: `${rankLabel(low.rank)}-${rankLabel(high.rank)}${SUIT_SYMBOL[a.suit]}`
+                  });
+                }
+                break;
+              }
+            }
+          }
+        }
+      }
+      return candidates;
+    }
+
+    function buildVisualHandLayout(myHand) {
+      // Prune overrides for jokers no longer in hand
+      const handIds = new Set(myHand.map(c => c.id));
+      Object.keys(state.jokerOverrides).forEach(jId => {
+        if (!handIds.has(jId)) delete state.jokerOverrides[jId];
+      });
+
+      const manualJokers = myHand.filter(c => c.suit === 'J' && state.jokerOverrides[c.id]);
+      const autoCards = myHand.filter(c => !(c.suit === 'J' && state.jokerOverrides[c.id]));
+
+      const base = computeMinDeadwood(autoCards);
+      const melds = base.melds.map(m => ({ ...m, cards: [...m.cards], key: getMeldKey(m) }));
+      let deadwood = [...base.deadwood];
+
+      // Apply manual Joker placements
+      for (const joker of manualJokers) {
+        const ov = state.jokerOverrides[joker.id];
+        if (!ov || ov.target === 'free') {
+          deadwood.push(joker);
+          continue;
+        }
+
+        if (ov.target === 'meld') {
+          const targetMeld = melds.find(m => m.key === ov.targetKey);
+          if (targetMeld && canAcceptExtraJoker(targetMeld)) {
+            if (targetMeld.type === 'run') {
+              targetMeld.cards = insertJokerIntoRun(targetMeld.cards, joker, ov.side || 'end');
+            } else {
+              targetMeld.cards.push(joker);
+            }
+            targetMeld.pure = false;
+            continue;
+          }
+        }
+
+        if (ov.target === 'pair' && Array.isArray(ov.cardIds) && ov.cardIds.length === 2) {
+          const c1 = deadwood.find(c => c.id === ov.cardIds[0]);
+          const c2 = deadwood.find(c => c.id === ov.cardIds[1]);
+          if (c1 && c2) {
+            deadwood = deadwood.filter(c => c.id !== c1.id && c.id !== c2.id);
+            const newMeld = {
+              type: ov.meldType || 'run',
+              pure: false,
+              cards: (ov.meldType === 'run')
+                ? insertJokerIntoRun([c1, c2], joker, ov.side || 'end')
+                : [c1, c2, joker]
+            };
+            newMeld.key = getMeldKey(newMeld);
+            melds.push(newMeld);
+            continue;
+          }
+        }
+
+        // Target no longer valid (cards were discarded or merged): keep joker free
+        deadwood.push(joker);
+      }
+
+      const deadwoodPts = deadwood.reduce((s, c) => s + cardPoints(c), 0);
+      return { melds, deadwood, points: deadwoodPts };
+    }
+
+    function renderJokerQuickBar(myHand, layout) {
+      const bar = document.getElementById('joker-quick-bar');
+      const selCard = myHand.find(c => c.id === state.selectedCardId);
+
+      if (!selCard || selCard.suit !== 'J' || !state.options.groupMelds) {
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        return;
+      }
+
+      const jId = selCard.id;
+      const ov = state.jokerOverrides[jId];
+      const isManual = !!ov;
+
+      // Find where this joker currently sits
+      const currentMeld = layout.melds.find(m => m.cards.some(c => c.id === jId));
+      const inRun = currentMeld && currentMeld.type === 'run';
+      const jPosInRun = inRun ? currentMeld.cards.findIndex(c => c.id === jId) : -1;
+      const canFlipRunEnd = inRun && (jPosInRun === 0 || jPosInRun === currentMeld.cards.length - 1);
+
+      bar.innerHTML = '';
+      bar.classList.remove('hidden');
+
+      const title = document.createElement('span');
+      title.className = 'shrink-0 font-black text-amber-300 px-1.5';
+      title.textContent = isManual ? '🃏 Joker (Manuel) :' : '🃏 Joker (Auto) :';
+      bar.appendChild(title);
+
+      // Flip Start / End button if Joker is at either end of a run
+      if (canFlipRunEnd) {
+        const flipBtn = document.createElement('button');
+        flipBtn.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-emerald-950 font-extrabold transition';
+        flipBtn.textContent = jPosInRun === 0 ? '⇄ Mettre à la fin' : '⇄ Mettre au début';
+        flipBtn.addEventListener('click', () => {
+          const nextSide = jPosInRun === 0 ? 'end' : 'start';
+          const realIds = currentMeld.cards.filter(c => c.suit !== 'J').map(c => c.id);
+          if (realIds.length === 2) {
+            state.jokerOverrides[jId] = { target: 'pair', meldType: 'run', cardIds: realIds, side: nextSide };
+          } else {
+            state.jokerOverrides[jId] = { target: 'meld', targetKey: currentMeld.key, side: nextSide };
+          }
+          renderGame();
+        });
+        bar.appendChild(flipBtn);
+      }
+
+      // Buttons for other existing melds that can accept a Joker
+      layout.melds.forEach(m => {
+        if (currentMeld && m.key === currentMeld.key) return;
+        if (!canAcceptExtraJoker(m)) return;
+        const btn = document.createElement('button');
+        btn.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-emerald-800 hover:bg-emerald-700 border border-emerald-400/35 text-emerald-100 font-bold transition';
+        btn.textContent = `→ ${getMeldShortLabel(m)}`;
+        btn.addEventListener('click', () => {
+          state.jokerOverrides[jId] = { target: 'meld', targetKey: m.key, side: 'end' };
+          renderGame();
+        });
+        bar.appendChild(btn);
+      });
+
+      // Buttons for 2-card partial melds in deadwood
+      const twoCardOpts = findTwoCardCandidates(layout.deadwood);
+      twoCardOpts.slice(0, 4).forEach(cand => {
+        const btn = document.createElement('button');
+        btn.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-violet-900/80 hover:bg-violet-800 border border-violet-400/40 text-violet-100 font-bold transition';
+        btn.textContent = `+ ${cand.label}`;
+        btn.addEventListener('click', () => {
+          state.jokerOverrides[jId] = { target: 'pair', meldType: cand.type, cardIds: cand.cardIds, side: 'end' };
+          renderGame();
+        });
+        bar.appendChild(btn);
+      });
+
+      // Button: Free (Isolées)
+      if (currentMeld) {
+        const freeBtn = document.createElement('button');
+        freeBtn.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-slate-700/80 hover:bg-slate-600 text-slate-100 font-bold transition';
+        freeBtn.textContent = '→ Libre';
+        freeBtn.addEventListener('click', () => {
+          state.jokerOverrides[jId] = { target: 'free' };
+          renderGame();
+        });
+        bar.appendChild(freeBtn);
+      }
+
+      // Button: Re-enable Auto if currently Manual
+      if (isManual) {
+        const autoBtn = document.createElement('button');
+        autoBtn.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 text-sky-200 font-extrabold transition';
+        autoBtn.textContent = '🔄 Auto';
+        autoBtn.addEventListener('click', () => {
+          delete state.jokerOverrides[jId];
+          renderGame();
+        });
+        bar.appendChild(autoBtn);
+      }
+    }
+
+    // =========================================================================
+    // 7. OPPONENT DRAW FLYING CARD ANIMATION & PERSISTENT BADGE
+    // =========================================================================
+    function animateOpponentDraw(drawEvent) {
+      if (!drawEvent) return;
+      const sourceEl = document.getElementById(drawEvent.source === 'discard' ? 'pile-discard' : 'pile-deck');
+      const targetEl = document.getElementById('opp-hand-fan');
+      if (!sourceEl || !targetEl) return;
+
+      const sRect = sourceEl.getBoundingClientRect();
+      const tRect = targetEl.getBoundingClientRect();
+      if (sRect.width === 0 || tRect.width === 0) return;
+
+      let flyEl;
+      if (drawEvent.source === 'discard' && drawEvent.card) {
+        flyEl = createCardElement(drawEvent.card, { mini: true });
+      } else {
+        flyEl = document.createElement('div');
+        flyEl.className = 'card-back';
+        flyEl.style.width = '44px';
+        flyEl.style.height = '64px';
+      }
+
+      flyEl.classList.add('flying-card');
+      const startX = sRect.left + sRect.width / 2 - 22;
+      const startY = sRect.top + sRect.height / 2 - 32;
+      const endX = tRect.left + tRect.width / 2 - 22;
+      const endY = tRect.top + tRect.height / 2 - 32;
+
+      flyEl.style.left = `${startX}px`;
+      flyEl.style.top = `${startY}px`;
+      document.body.appendChild(flyEl);
+
+      const dx = endX - startX;
+      const dy = endY - startY;
+
+      if (flyEl.animate) {
+        const anim = flyEl.animate([
+          { transform: 'translate3d(0, 0, 0) scale(1.18) rotate(0deg)', opacity: 1 },
+          { transform: `translate3d(${dx * 0.5}px, ${dy * 0.5 - 26}px, 0) scale(1.05) rotate(-8deg)`, opacity: 1, offset: 0.5 },
+          { transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.55) rotate(-14deg)`, opacity: 0.15 }
+        ], {
+          duration: 560,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'forwards'
+        });
+        anim.onfinish = () => flyEl.remove();
+      } else {
+        setTimeout(() => flyEl.remove(), 550);
+      }
+    }
+
+    function renderOpponentLastAction(g, oppIndex) {
+      const badge = document.getElementById('opp-last-action');
+      const lastDraw = g.lastDrawByPlayer ? g.lastDrawByPlayer[oppIndex] : null;
+      if (!lastDraw) {
+        badge.classList.add('hidden');
+        return;
+      }
+
+      badge.classList.remove('hidden');
+      if (lastDraw.source === 'discard' && lastDraw.card) {
+        badge.className = 'mt-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold border whitespace-nowrap bg-amber-400/20 border-amber-400/50 text-amber-200';
+        badge.textContent = `♻️ A pris ${cardShortName(lastDraw.card)}`;
+      } else {
+        badge.className = 'mt-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold border whitespace-nowrap bg-sky-400/20 border-sky-400/45 text-sky-200';
+        badge.textContent = '📥 A pioché';
+      }
+    }
+
+    // =========================================================================
+    // 8. UI HELPERS & RENDERING
     // =========================================================================
     function showToast(msg, type = 'info') {
       const container = document.getElementById('toast-container');
@@ -1322,7 +1796,7 @@
       });
     }
 
-    function createCardElement(card, { mini = false, table = false, selected = false, onClick = null } = {}) {
+    function createCardElement(card, { mini = false, table = false, selected = false, onClick = null, manualJoker = false } = {}) {
       const el = document.createElement('div');
       const isJoker = card.suit === 'J';
       let colorClass = 'text-slate-900';
@@ -1337,7 +1811,7 @@
         colorClass = (card.suit === 'H' || card.suit === 'D') ? 'text-rose-600' : 'text-slate-900';
       }
 
-      el.className = `playing-card ${mini ? 'mini' : ''} ${table ? 'table-card' : ''} ${isJoker ? 'joker-card' : ''} ${selected ? 'selected' : ''} ${colorClass}`;
+      el.className = `playing-card ${mini ? 'mini' : ''} ${table ? 'table-card' : ''} ${isJoker ? 'joker-card' : ''} ${manualJoker ? 'joker-manual-badge' : ''} ${selected ? 'selected' : ''} ${colorClass}`;
       el.dataset.cardId = card.id;
 
       const label = rankLabel(card.rank);
@@ -1547,10 +2021,23 @@
         fanEl.appendChild(b);
       }
 
-      const turnKey = `${g.round}-${g.turn}-${g.phase}-${g.status}`;
-      if (isMyTurn && g.phase === 'draw' && state.lastTurnNotified !== turnKey) {
+      // 1. Opponent Draw Persistent Badge + Flying Card Animation
+      renderOpponentLastAction(g, opp);
+      const oppLastDraw = g.lastDrawByPlayer ? g.lastDrawByPlayer[opp] : null;
+      if (oppLastDraw && oppLastDraw.id && oppLastDraw.id !== state.lastAnimatedDrawId) {
+        state.lastAnimatedDrawId = oppLastDraw.id;
+        requestAnimationFrame(() => animateOpponentDraw(oppLastDraw));
+      }
+
+      // 2. Your Turn Golden Halo + Flash Banner + Dedicated Turn Sound
+      const handFooter = document.getElementById('hand-footer');
+      handFooter.classList.toggle('my-turn-glow', isMyTurn);
+
+      const turnKey = `${g.round}-${g.turn}-${g.turnCount || 0}-${g.status}`;
+      if (isMyTurn && state.lastTurnNotified !== turnKey) {
         state.lastTurnNotified = turnKey;
-        playSound('turn');
+        playTurnSound();
+        showTurnFlashBanner();
         triggerVibrate([35, 50, 35]);
       }
 
@@ -1592,24 +2079,33 @@
         resetDiscardConfirm();
       }
 
-      const deadwoodAnalysis = computeMinDeadwood(myHand);
-      document.getElementById('deadwood-live-val').textContent = deadwoodAnalysis.points;
+      // 3. Visual Hand Layout (Natural Joker placement + Manual Joker Overrides)
+      const layout = buildVisualHandLayout(myHand);
+      document.getElementById('deadwood-live-val').textContent = layout.points;
+      renderJokerQuickBar(myHand, layout);
 
-      if (state.options.groupMelds && deadwoodAnalysis.melds.length > 0) {
+      if (state.options.groupMelds && layout.melds.length > 0) {
         handContainer.classList.add('grouped-mode');
         let z = 1;
 
-        deadwoodAnalysis.melds.forEach((meld) => {
+        layout.melds.forEach((meld) => {
           const groupEl = document.createElement('div');
           groupEl.className = 'meld-group';
+          groupEl.dataset.groupType = 'meld';
+          groupEl.dataset.groupKey = meld.key;
+          groupEl.dataset.meldType = meld.type;
 
           const cardsRow = document.createElement('div');
           cardsRow.className = 'meld-cards';
 
           meld.cards.forEach((card) => {
-            const cardEl = createCardElement(card, { selected: card.id === state.selectedCardId });
+            const isManualJ = card.suit === 'J' && !!state.jokerOverrides[card.id];
+            const cardEl = createCardElement(card, {
+              selected: card.id === state.selectedCardId,
+              manualJoker: isManualJ
+            });
             cardEl.style.zIndex = z++;
-            attachCardPointerDrag(cardEl, card, cardsRow);
+            attachCardPointerDrag(cardEl, card, cardsRow, handContainer);
             cardsRow.appendChild(cardEl);
           });
 
@@ -1631,29 +2127,36 @@
           handContainer.appendChild(groupEl);
         });
 
-        if (deadwoodAnalysis.deadwood.length > 0) {
+        if (layout.deadwood.length > 0) {
           const div = document.createElement('div');
           div.className = 'isolated-divider';
           handContainer.appendChild(div);
 
           const isoGroup = document.createElement('div');
           isoGroup.className = 'meld-group';
+          isoGroup.dataset.groupType = 'free';
+          isoGroup.dataset.groupKey = 'free';
+
           const isoRow = document.createElement('div');
           isoRow.className = 'meld-cards';
 
-          const isoSet = new Set(deadwoodAnalysis.deadwood.map(c => c.id));
+          const isoSet = new Set(layout.deadwood.map(c => c.id));
           const orderedIso = myHand.filter(c => isoSet.has(c.id));
 
           orderedIso.forEach((card) => {
-            const cardEl = createCardElement(card, { selected: card.id === state.selectedCardId });
+            const isManualJ = card.suit === 'J' && !!state.jokerOverrides[card.id];
+            const cardEl = createCardElement(card, {
+              selected: card.id === state.selectedCardId,
+              manualJoker: isManualJ
+            });
             cardEl.style.zIndex = z++;
-            attachCardPointerDrag(cardEl, card, isoRow);
+            attachCardPointerDrag(cardEl, card, isoRow, handContainer);
             isoRow.appendChild(cardEl);
           });
 
           const isoMeta = document.createElement('div');
           isoMeta.className = 'group-meta';
-          isoMeta.innerHTML = `<div class="group-bar bg-slate-400/40"></div><span class="group-pill bg-slate-500/20 text-slate-300 border border-slate-400/30">Isolées (${deadwoodAnalysis.points} pts)</span>`;
+          isoMeta.innerHTML = `<div class="group-bar bg-slate-400/40"></div><span class="group-pill bg-slate-500/20 text-slate-300 border border-slate-400/30">Isolées (${layout.points} pts)</span>`;
 
           isoGroup.appendChild(isoRow);
           isoGroup.appendChild(isoMeta);
@@ -1662,11 +2165,13 @@
       } else {
         handContainer.classList.remove('grouped-mode');
         myHand.forEach((card, idx) => {
+          const isManualJ = card.suit === 'J' && !!state.jokerOverrides[card.id];
           const cardEl = createCardElement(card, {
-            selected: card.id === state.selectedCardId
+            selected: card.id === state.selectedCardId,
+            manualJoker: isManualJ
           });
           cardEl.style.zIndex = idx + 1;
-          attachCardPointerDrag(cardEl, card, handContainer);
+          attachCardPointerDrag(cardEl, card, handContainer, handContainer);
           handContainer.appendChild(cardEl);
         });
       }
@@ -1686,12 +2191,14 @@
       }
     }
 
-    function attachCardPointerDrag(cardEl, card, handContainer) {
+    function attachCardPointerDrag(cardEl, card, rowContainer, rootHandContainer) {
       let startX = 0;
       let startY = 0;
       let isDragging = false;
       let activePointerId = null;
+      let hoveredGroupEl = null;
       const DRAG_THRESHOLD = 8;
+      const isGroupedJokerDrag = (card.suit === 'J' && state.options.groupMelds && rootHandContainer.classList.contains('grouped-mode'));
 
       cardEl.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -1716,7 +2223,27 @@
 
         cardEl.style.transform = `translate3d(${dx}px, -18px, 0) scale(1.07)`;
 
-        const siblings = Array.from(handContainer.children);
+        // Special cross-group drag for Jokers in grouped mode
+        if (isGroupedJokerDrag) {
+          const groups = Array.from(rootHandContainer.querySelectorAll('.meld-group'));
+          let found = null;
+          for (const grp of groups) {
+            const r = grp.getBoundingClientRect();
+            if (e.clientX >= r.left - 8 && e.clientX <= r.right + 8) {
+              found = grp;
+              break;
+            }
+          }
+          if (hoveredGroupEl && hoveredGroupEl !== found) {
+            hoveredGroupEl.classList.remove('joker-drop-hover');
+          }
+          hoveredGroupEl = found;
+          if (hoveredGroupEl) hoveredGroupEl.classList.add('joker-drop-hover');
+          return;
+        }
+
+        // Standard horizontal reorder within container
+        const siblings = Array.from(rowContainer.children);
         const curIdx = siblings.indexOf(cardEl);
         if (curIdx === -1) return;
 
@@ -1744,9 +2271,9 @@
           }
 
           if (targetIdx < curIdx) {
-            handContainer.insertBefore(cardEl, siblings[targetIdx]);
+            rowContainer.insertBefore(cardEl, siblings[targetIdx]);
           } else {
-            handContainer.insertBefore(cardEl, siblings[targetIdx].nextSibling);
+            rowContainer.insertBefore(cardEl, siblings[targetIdx].nextSibling);
           }
 
           const newLeft = cardEl.getBoundingClientRect().left;
@@ -1754,7 +2281,7 @@
           const adjustedDx = e.clientX - startX;
           cardEl.style.transform = `translate3d(${adjustedDx}px, -18px, 0) scale(1.07)`;
 
-          Array.from(handContainer.children).forEach((el, i) => {
+          Array.from(rowContainer.children).forEach((el, i) => {
             if (el !== cardEl) el.style.zIndex = i + 1;
           });
         }
@@ -1771,6 +2298,38 @@
           isDragging = false;
           cardEl.classList.remove('dragging');
           cardEl.style.transform = '';
+
+          if (isGroupedJokerDrag && hoveredGroupEl && !cancelled) {
+            hoveredGroupEl.classList.remove('joker-drop-hover');
+            const gType = hoveredGroupEl.dataset.groupType;
+            const gKey = hoveredGroupEl.dataset.groupKey;
+            const rect = hoveredGroupEl.getBoundingClientRect();
+            const side = (e.clientX < rect.left + rect.width * 0.5) ? 'start' : 'end';
+
+            if (gType === 'free') {
+              state.jokerOverrides[card.id] = { target: 'free' };
+            } else if (gType === 'meld' && gKey) {
+              // If the meld only had 2 real cards (a pair completed by this joker), keep pair reference
+              const realCardsInGrp = Array.from(hoveredGroupEl.querySelectorAll('.playing-card'))
+                .map(el => el.dataset.cardId)
+                .filter(id => id && !id.startsWith('joker-'));
+              if (realCardsInGrp.length === 2) {
+                state.jokerOverrides[card.id] = {
+                  target: 'pair',
+                  meldType: hoveredGroupEl.dataset.meldType || 'run',
+                  cardIds: realCardsInGrp,
+                  side
+                };
+              } else {
+                state.jokerOverrides[card.id] = { target: 'meld', targetKey: gKey, side };
+              }
+            }
+            state.selectedCardId = card.id;
+            triggerVibrate(20);
+          } else if (hoveredGroupEl) {
+            hoveredGroupEl.classList.remove('joker-drop-hover');
+          }
+          hoveredGroupEl = null;
           renderGame();
         } else if (!cancelled) {
           state.selectedCardId = (state.selectedCardId === card.id) ? null : card.id;
@@ -1785,7 +2344,7 @@
     }
 
     // =========================================================================
-    // 7. GAME ENGINE (SOLO AI & ONLINE SYNC)
+    // 9. GAME ENGINE (SOLO AI & ONLINE SYNC)
     // =========================================================================
     function createNewRoundState(prevGame = null, p0Name = 'Joueur 1', p1Name = 'Joueur 2', resetMatch = false) {
       const deck = createDeck();
@@ -1798,6 +2357,7 @@
       return {
         status: 'playing',
         round,
+        turnCount: 0,
         startingPlayer,
         turn: startingPlayer,
         phase: 'action',
@@ -1806,6 +2366,7 @@
         deck,
         discard: [],
         hands: [sortHandByRank(hand0), sortHandByRank(hand1)],
+        lastDrawByPlayer: [null, null],
         lastRoundSummary: null
       };
     }
@@ -1857,6 +2418,13 @@
 
       next.hands[state.myIndex].push(drawn);
       next.phase = 'action';
+      if (!next.lastDrawByPlayer) next.lastDrawByPlayer = [null, null];
+      next.lastDrawByPlayer[state.myIndex] = {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        source,
+        card: source === 'discard' ? drawn : null
+      };
+
       state.selectedCardId = drawn.id;
       resetDiscardConfirm();
       playSound('card');
@@ -1888,8 +2456,10 @@
       if (idx === -1) return;
 
       const [removed] = myHand.splice(idx, 1);
+      if (removed.suit === 'J') delete state.jokerOverrides[removed.id];
       next.discard.push(removed);
       next.turn = 1 - state.myIndex;
+      next.turnCount = (next.turnCount || 0) + 1;
       next.phase = 'draw';
       state.selectedCardId = null;
 
@@ -1937,6 +2507,7 @@
       const next = structuredClone(g);
       ensureDeckNotEmpty(next);
       const aiHand = next.hands[1];
+      if (!next.lastDrawByPlayer) next.lastDrawByPlayer = [null, null];
 
       // 1. Draw phase (if AI has 13 cards)
       if (next.phase === 'draw') {
@@ -1961,9 +2532,20 @@
         }
 
         if (takeDiscard && next.discard.length > 0) {
-          aiHand.push(next.discard.pop());
+          const takenCard = next.discard.pop();
+          aiHand.push(takenCard);
+          next.lastDrawByPlayer[1] = {
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            source: 'discard',
+            card: takenCard
+          };
         } else if (next.deck.length > 0) {
           aiHand.push(next.deck.pop());
+          next.lastDrawByPlayer[1] = {
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            source: 'deck',
+            card: null
+          };
         }
         next.phase = 'action';
       }
@@ -1992,13 +2574,14 @@
       const [discarded] = aiHand.splice(bestDiscardIdx, 1);
       next.discard.push(discarded);
       next.turn = 0;
+      next.turnCount = (next.turnCount || 0) + 1;
       next.phase = 'draw';
       playSound('card');
       await commitGameState(next);
     }
 
     // =========================================================================
-    // 8. MULTIPLAYER ROOMS (MQTT OVER WSS WITH AUTOMATIC FALLBACK)
+    // 10. MULTIPLAYER ROOMS (MQTT OVER WSS WITH AUTOMATIC FALLBACK)
     // =========================================================================
     function generateRoomCode() {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2024,7 +2607,6 @@
       });
       state.mqttClient = client;
 
-      // Fallback to second broker if first doesn't connect in 5.5s
       state.brokerFallbackTimer = setTimeout(() => {
         if (!connectedOnce) {
           if (brokerIndex + 1 < MQTT_BROKERS.length) {
@@ -2057,11 +2639,9 @@
               document.getElementById('lobby-room-code').textContent = code;
               document.getElementById('lobby-status-text').textContent = "Connecté • En attente du 2ᵉ joueur...";
             } else {
-              // Reconnected mid-game: re-sync state
               publishMessage({ type: 'state', game: state.game, seq: state.msgSeq });
             }
           } else if (!state.game) {
-            // Guest: send join request immediately and retry every 2s (up to 16s)
             let attempts = 0;
             const sendJoin = () => {
               attempts++;
@@ -2100,12 +2680,14 @@
             const initialGame = createNewRoundState(null, state.hostName, guestName);
             state.game = initialGame;
             state.msgSeq = 1;
+            state.jokerOverrides = {};
+            state.lastAnimatedDrawId = null;
+            state.lastTurnNotified = null;
             showScreen('game');
             renderGame();
             publishMessage({ type: 'state', game: initialGame, seq: state.msgSeq });
             showToast(`${guestName} a rejoint la partie !`, 'success');
           } else {
-            // Guest missed the first state packet: resend
             publishMessage({ type: 'state', game: state.game, seq: state.msgSeq });
           }
         } else if (msg.type === 'state' && msg.game) {
@@ -2115,6 +2697,11 @@
           }
           const incomingSeq = msg.seq || 0;
           if (!state.game || incomingSeq >= state.msgSeq) {
+            const roundChanged = state.game && state.game.round !== msg.game.round;
+            if (roundChanged) {
+              state.jokerOverrides = {};
+              state.lastAnimatedDrawId = null;
+            }
             state.msgSeq = Math.max(state.msgSeq, incomingSeq);
             state.game = msg.game;
             showScreen('game');
@@ -2153,6 +2740,9 @@
       state.game = null;
       state.msgSeq = 0;
       state.localHandOrder = [];
+      state.jokerOverrides = {};
+      state.lastAnimatedDrawId = null;
+      state.lastTurnNotified = null;
 
       showScreen('lobby');
       document.getElementById('lobby-room-code').textContent = code;
@@ -2179,6 +2769,9 @@
       state.game = null;
       state.msgSeq = 0;
       state.localHandOrder = [];
+      state.jokerOverrides = {};
+      state.lastAnimatedDrawId = null;
+      state.lastTurnNotified = null;
 
       showToast(`Connexion à la salle ${code}...`, "info");
       connectToOnlineRoom({ code, isHost: false, playerName, brokerIndex: 0 });
@@ -2192,6 +2785,9 @@
       state.myIndex = 0;
       state.localHandOrder = [];
       state.selectedCardId = null;
+      state.jokerOverrides = {};
+      state.lastAnimatedDrawId = null;
+      state.lastTurnNotified = null;
 
       const game = createNewRoundState(null, playerName, 'IA Rami');
       showScreen('game');
@@ -2208,6 +2804,9 @@
       state.game = null;
       state.msgSeq = 0;
       state.selectedCardId = null;
+      state.jokerOverrides = {};
+      state.lastAnimatedDrawId = null;
+      state.lastTurnNotified = null;
       resetDiscardConfirm();
       document.getElementById('modal-round-end').classList.add('hidden');
       document.getElementById('modal-rami-sec').classList.add('hidden');
@@ -2215,7 +2814,7 @@
     }
 
     // =========================================================================
-    // 9. EVENT LISTENERS
+    // 11. EVENT LISTENERS
     // =========================================================================
     document.getElementById('btn-ignore-portrait').addEventListener('click', () => {
       document.body.classList.add('ignore-portrait');
@@ -2256,7 +2855,7 @@
     document.getElementById('btn-close-options').addEventListener('click', closeOptions);
     document.getElementById('btn-close-options-ok').addEventListener('click', closeOptions);
 
-    // Fullscreen toggle (hides mobile Chrome address bar & system bars)
+    // Fullscreen toggle
     function isFullscreenActive() {
       return !!(document.fullscreenElement || document.webkitFullscreenElement);
     }
@@ -2290,7 +2889,6 @@
             showToast("Plein écran non supporté sur ce navigateur.", "info");
             return;
           }
-          // Try locking landscape orientation when supported (Android Chrome)
           if (screen.orientation && screen.orientation.lock) {
             screen.orientation.lock('landscape').catch(() => {});
           }
@@ -2345,6 +2943,7 @@
     bindCheckboxOption('opt-show-arrows', 'showArrows');
     bindCheckboxOption('opt-safe-discard', 'safeDiscard');
     bindCheckboxOption('opt-show-deadwood', 'showDeadwood');
+    bindCheckboxOption('opt-turn-sound', 'turnSound');
     bindCheckboxOption('opt-sound', 'sound');
     bindCheckboxOption('opt-vibrate', 'vibrate');
 
@@ -2401,6 +3000,9 @@
       const next = createNewRoundState(state.game, null, null, resetMatch);
       state.localHandOrder = [];
       state.selectedCardId = null;
+      state.jokerOverrides = {};
+      state.lastAnimatedDrawId = null;
+      state.lastTurnNotified = null;
       await commitGameState(next);
     });
 
